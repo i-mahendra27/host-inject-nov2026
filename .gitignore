@@ -1,0 +1,9 @@
+.idea/
+__pycache__/
+backup/
+audit/
+profiles/
+settings.json
+build/
+dist/
+.venv/
