@@ -8,6 +8,7 @@ from PyQt6.QtCore import Qt, QRegularExpression
 
 from core.hosts_writer import format_entries, check_duplicates, read_hosts, parse_comments
 from core.validator import find_queue_conflicts, parse_hosts_entries
+from gui.styles import theme_color
 from utils.paths import HOSTS_FILE
 
 
@@ -27,7 +28,7 @@ class HostsHighlighter(QSyntaxHighlighter):
         # Conflicting lines highlighted in red
         if self.currentBlock().blockNumber() in self.conflict_lines:
             format = QTextCharFormat()
-            format.setForeground(QColor("#ef4444"))  # Red
+            format.setForeground(QColor(theme_color("error")))
             format.setFontWeight(QFont.Weight.Bold)
             self.setFormat(0, len(text), format)
             return
@@ -35,7 +36,7 @@ class HostsHighlighter(QSyntaxHighlighter):
         # Comment lines (starting with #)
         if text.strip().startswith('#'):
             format = QTextCharFormat()
-            format.setForeground(QColor("#6b7280"))  # Gray
+            format.setForeground(QColor(theme_color("muted")))
             format.setFontItalic(True)
             self.setFormat(0, len(text), format)
             return
@@ -47,23 +48,23 @@ class HostsHighlighter(QSyntaxHighlighter):
         while iterator.hasNext():
             match = iterator.next()
             format = QTextCharFormat()
-            format.setForeground(QColor("#60a5fa"))  # Light blue
+            format.setForeground(QColor(theme_color("ip")))
             format.setFontWeight(QFont.Weight.Bold)
             self.setFormat(match.capturedStart(), match.capturedLength(), format)
 
         # Domain names
-        domain_pattern = QRegularExpression(r'[a-zA-Z0-9][-a-zA-Z0-9]*\.[a-zA-Z]{2,}')
+        domain_pattern = QRegularExpression(r'\b(?=[\w.-]*[a-zA-Z])[\w-]+(?:\.[\w-]+)+')
         iterator = domain_pattern.globalMatch(text)
         while iterator.hasNext():
             match = iterator.next()
             format = QTextCharFormat()
-            format.setForeground(QColor("#34d399"))  # Green
+            format.setForeground(QColor(theme_color("success")))
             self.setFormat(match.capturedStart(), match.capturedLength(), format)
 
         # Plus prefix (new entries)
         if text.startswith('+'):
             format = QTextCharFormat()
-            format.setForeground(QColor("#10b981"))  # Bright green
+            format.setForeground(QColor(theme_color("success")))
             format.setFontWeight(QFont.Weight.Bold)
             self.setFormat(0, 2, format)
 
@@ -87,7 +88,7 @@ class PreviewPanel(QWidget):
 
         # Target info
         self.target_label = QLabel(f"📄 File target: {HOSTS_FILE}")
-        self.target_label.setStyleSheet("color: #888; font-size: 11px;")
+        self.target_label.setObjectName("muted")
         preview_layout.addWidget(self.target_label)
 
         # Preview text
@@ -99,13 +100,8 @@ class PreviewPanel(QWidget):
 
         # Warning label
         self.warning_label = QLabel("")
-        self.warning_label.setStyleSheet("""
-            color: #fbbf24;
-            background-color: #451a03;
-            padding: 10px;
-            border-radius: 6px;
-            border: 1px solid #92400e;
-        """)
+        self.warning_label.setObjectName("warningLabel")
+        self.warning_label.setWordWrap(True)
         self.warning_label.setVisible(False)
         preview_layout.addWidget(self.warning_label)
 
@@ -147,7 +143,10 @@ class PreviewPanel(QWidget):
 
         # Detect conflicts per queue entry
         self.conflicts = find_queue_conflicts(self.queue, existing_entries)
-        conflict_rows = {c["row"] for c in self.conflicts}
+        conflict_rows = {
+            c["row"] for c in self.conflicts
+            if c["severity"] == "error" and not self.queue[c["row"]].get("override")
+        }
 
         # Build preview with + prefix for new entries
         preview_lines = []

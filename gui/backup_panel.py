@@ -29,21 +29,23 @@ class BackupPanel(QWidget):
         # Header
         header_layout = QHBoxLayout()
         self.folder_label = QLabel(f"📁 Folder: {BACKUP_DIR}")
-        self.folder_label.setStyleSheet("color: #888;")
+        self.folder_label.setObjectName("muted")
         header_layout.addWidget(self.folder_label)
         header_layout.addStretch()
         self.manual_backup_btn = QPushButton("💾 Backup Manual")
         self.manual_backup_btn.clicked.connect(self._on_manual_backup)
         header_layout.addWidget(self.manual_backup_btn)
+        layout.addLayout(header_layout)
 
         # Table
         self.table = QTableWidget()
         self.table.setColumnCount(4)
         self.table.setHorizontalHeaderLabels(["Filename", "Date", "Size", "Actions"])
         self.table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
-        self.table.horizontalHeader().setSectionResizeMode(3, QHeaderView.ResizeMode.ResizeToContents)
-        self.table.setColumnWidth(3, 280)
-        self.table.horizontalHeader().setStretchLastSection(False)
+        for column in (1, 2):
+            self.table.horizontalHeader().setSectionResizeMode(column, QHeaderView.ResizeMode.ResizeToContents)
+        self.table.verticalHeader().setVisible(False)
+        self.table.verticalHeader().setDefaultSectionSize(52)  # room for the row buttons
         self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
         self.table.setSelectionMode(QTableWidget.SelectionMode.ExtendedSelection)
         self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
@@ -82,30 +84,36 @@ class BackupPanel(QWidget):
             self.table.setItem(i, 2, QTableWidgetItem(f"{size_kb:.1f} KB"))
 
             # Action buttons
-            btn_widget = QWidget()
+            btn_widget = QWidget(self.table)
             btn_layout = QHBoxLayout(btn_widget)
-            btn_layout.setContentsMargins(2, 2, 2, 2)
-            btn_layout.setSpacing(4)
+            btn_layout.setContentsMargins(0, 0, 0, 0)
+            btn_layout.setSpacing(6)
 
             restore_btn = QPushButton("♻ Restore")
             restore_btn.setProperty("secondary", True)
-            restore_btn.setFixedWidth(80)
+            restore_btn.setProperty("compact", True)
             restore_btn.clicked.connect(lambda _, p=backup["path"]: self._on_restore(p))
             view_btn = QPushButton("👁 View")
             view_btn.setProperty("secondary", True)
-            view_btn.setFixedWidth(65)
+            view_btn.setProperty("compact", True)
             view_btn.clicked.connect(lambda _, p=backup["path"]: self._on_view(p))
             delete_btn = QPushButton("🗑")
             delete_btn.setProperty("secondary", True)
-            delete_btn.setFixedWidth(40)
+            delete_btn.setProperty("compact", True)
+            delete_btn.setToolTip("Delete this backup")
+            delete_btn.setAccessibleName("Delete this backup")
             delete_btn.clicked.connect(lambda _, p=backup["path"]: self._on_delete(p))
 
             btn_layout.addWidget(restore_btn)
             btn_layout.addWidget(view_btn)
             btn_layout.addWidget(delete_btn)
+            for button in (restore_btn, view_btn, delete_btn):
+                button.ensurePolished()
             btn_layout.addStretch()
 
             self.table.setCellWidget(i, 3, btn_widget)
+            # The cell padding in the stylesheet also takes 8 px on each side
+            self.table.setColumnWidth(3, btn_widget.sizeHint().width() + 24)
 
     def _on_select_all(self):
         """Select all rows."""

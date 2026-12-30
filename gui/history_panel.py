@@ -8,6 +8,7 @@ from PyQt6.QtCore import Qt, QDate
 from PyQt6.QtGui import QColor
 
 from core.audit_logger import load_log, save_log
+from gui.styles import theme_color
 
 
 class HistoryPanel(QWidget):
@@ -56,7 +57,8 @@ class HistoryPanel(QWidget):
         self.table = QTableWidget()
         self.table.setColumnCount(6)
         self.table.setHorizontalHeaderLabels(["#", "Time", "Action", "Tag", "Status", "Lines"])
-        self.table.setColumnWidth(0, 40)
+        self.table.verticalHeader().setVisible(False)
+        self.table.setColumnWidth(0, 48)
         self.table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
         self.table.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
         self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
@@ -115,9 +117,9 @@ class HistoryPanel(QWidget):
             status = entry.get("status", "")
             status_item = QTableWidgetItem(status)
             if status == "success":
-                status_item.setForeground(QColor("#10b981"))
+                status_item.setForeground(QColor(theme_color("success")))
             elif status == "failed":
-                status_item.setForeground(QColor("#ef4444"))
+                status_item.setForeground(QColor(theme_color("error")))
             self.table.setItem(i, 4, status_item)
 
             # Count lines

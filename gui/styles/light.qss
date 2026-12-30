@@ -6,7 +6,6 @@ QMainWindow {
 }
 
 QWidget {
-    background-color: #f4f5f7;
     color: #1f2430;
     font-family: 'Segoe UI Variable', 'Segoe UI', 'Inter', system-ui, sans-serif;
     font-size: 10pt;
@@ -15,7 +14,6 @@ QWidget {
 /* Tab Widget - Modern Pills Style */
 QTabWidget::pane {
     border: none;
-    background-color: #ffffff;
     border-radius: 12px;
     margin-top: -1px;
 }
@@ -129,6 +127,12 @@ QPushButton[secondary="true"]:disabled {
     background-color: transparent;
     border-color: #e6e8ee;
     color: #b3b9c4;
+}
+
+/* Buttons inside table rows */
+QPushButton[compact="true"] {
+    padding: 5px 12px;
+    min-width: 0;
 }
 
 /* Danger Button */
@@ -256,7 +260,24 @@ QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {
 
 /* Label */
 QLabel {
+    background-color: transparent;
     color: #3c4450;
+}
+
+QLabel#muted {
+    color: #5b6475;
+}
+
+QLabel#errorLabel {
+    color: #b91c1c;
+}
+
+QLabel#warningLabel {
+    color: #92400e;
+    background-color: #fff6e0;
+    border: 1px solid #f0d9a4;
+    border-radius: 8px;
+    padding: 10px;
 }
 
 /* Tool Bar - Floating Style */
@@ -266,6 +287,12 @@ QToolBar {
     border-bottom: 1px solid #e2e5ec;
     spacing: 8px;
     padding: 6px 12px;
+}
+
+QToolBar::separator {
+    background-color: #e2e5ec;
+    width: 1px;
+    margin: 6px 4px;
 }
 
 QToolButton {

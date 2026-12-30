@@ -88,6 +88,7 @@ class ImportExportPanel(QWidget):
         self.url_preview_table.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
         self.url_preview_table.setMaximumHeight(150)
         self.url_preview_table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
+        self.url_preview_table.verticalHeader().setVisible(False)
         self.url_preview_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.url_preview_table.setVisible(False)
         url_layout.addWidget(self.url_preview_table)
@@ -140,6 +141,7 @@ class ImportExportPanel(QWidget):
         self.preview_table.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
         self.preview_table.setMaximumHeight(150)
         self.preview_table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
+        self.preview_table.verticalHeader().setVisible(False)
         self.preview_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.preview_table.setVisible(False)
         import_layout.addWidget(self.preview_table)
@@ -161,6 +163,7 @@ class ImportExportPanel(QWidget):
         self.profile_table.setMaximumHeight(120)
         self.profile_table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
         self.profile_table.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
+        self.profile_table.verticalHeader().setVisible(False)
         self.profile_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         profiles_layout.addWidget(self.profile_table)
 

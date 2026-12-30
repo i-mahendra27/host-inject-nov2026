@@ -13,6 +13,7 @@ from core.validator import (
     find_queue_conflicts, parse_hosts_entries
 )
 from core.hosts_writer import read_hosts
+from gui.styles import theme_color
 
 
 class InjectPanel(QWidget):
@@ -78,7 +79,7 @@ class InjectPanel(QWidget):
 
         # Error label
         self.error_label = QLabel("")
-        self.error_label.setStyleSheet("color: #ff6b6b;")
+        self.error_label.setObjectName("errorLabel")
         self.error_label.setVisible(False)
         form_layout.addWidget(self.error_label, 3, 0, 1, 4)
 
@@ -105,20 +106,15 @@ class InjectPanel(QWidget):
         # Empty state widget
         self.empty_state = QLabel()
         self.empty_state.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.empty_state.setStyleSheet("""
-            QLabel {
-                color: #6b7280;
-                font-size: 14px;
-                padding: 40px;
-            }
-        """)
+        self.empty_state.setObjectName("muted")
         self.empty_state.setVisible(False)
         queue_layout.addWidget(self.empty_state)
 
         self.queue_table = QTableWidget()
         self.queue_table.setColumnCount(4)
         self.queue_table.setHorizontalHeaderLabels(["#", "Tag", "IP", "Domain"])
-        self.queue_table.setColumnWidth(0, 40)
+        self.queue_table.verticalHeader().setVisible(False)
+        self.queue_table.setColumnWidth(0, 48)
         self.queue_table.horizontalHeader().setSectionResizeMode(3, QHeaderView.ResizeMode.Stretch)
         self.queue_table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
         self.queue_table.setSelectionMode(QTableWidget.SelectionMode.MultiSelection)
@@ -195,6 +191,7 @@ class InjectPanel(QWidget):
         self.conflicts_table.horizontalHeader().setSectionResizeMode(
             3, QHeaderView.ResizeMode.Stretch
         )
+        self.conflicts_table.verticalHeader().setVisible(False)
         self.conflicts_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         conflicts_layout.addWidget(self.conflicts_table)
 
@@ -339,16 +336,16 @@ class InjectPanel(QWidget):
             if entry.get("comment"):
                 # Standalone comment row: no IP, lighter text
                 tag_item = QTableWidgetItem("—")
-                tag_item.setForeground(QColor("#6b7280"))
+                tag_item.setForeground(QColor(theme_color("muted")))
                 self.queue_table.setItem(i, 1, tag_item)
                 self.queue_table.setItem(i, 2, QTableWidgetItem(""))
                 comment_item = QTableWidgetItem(f"# {entry['comment']}")
-                comment_item.setForeground(QColor("#9ca3af"))
+                comment_item.setForeground(QColor(theme_color("muted")))
                 self.queue_table.setItem(i, 3, comment_item)
                 continue
 
             tag_item = QTableWidgetItem(entry.get("tag") or "—")
-            tag_item.setForeground(QColor("#10b981") if entry.get("tag") else QColor("#6b7280"))
+            tag_item.setForeground(QColor(theme_color("success" if entry.get("tag") else "muted")))
             self.queue_table.setItem(i, 1, tag_item)
             self.queue_table.setItem(i, 2, QTableWidgetItem(entry["ip"]))
             self.queue_table.setItem(i, 3, QTableWidgetItem(entry["domain"]))
@@ -382,7 +379,7 @@ class InjectPanel(QWidget):
             for c, text in enumerate(values):
                 item = QTableWidgetItem(text)
                 if conflict["severity"] == "error":
-                    item.setForeground(QColor("#fbbf24"))
+                    item.setForeground(QColor(theme_color("warning")))
                 self.conflicts_table.setItem(r, c, item)
 
         # Amber indicator on conflicting queue rows
@@ -394,7 +391,7 @@ class InjectPanel(QWidget):
                 item = self.queue_table.item(row, c)
                 if item is not None:
                     item.setBackground(QColor(251, 191, 36, 60))
-                    item.setForeground(QColor("#fbbf24"))
+                    item.setForeground(QColor(theme_color("warning")))
 
         # Override state
         unresolved = [

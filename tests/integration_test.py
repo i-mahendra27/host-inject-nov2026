@@ -799,10 +799,10 @@ def test_18_1_theme_toggle():
     # --- Theme resolution ---
     assert resolve_theme("light") == "light"
     assert resolve_theme("dark") == "dark"
-    assert resolve_theme(SYSTEM_THEME) == SYSTEM_THEME, "System theme must stay native"
+    assert resolve_theme(SYSTEM_THEME) == SYSTEM_THEME
     assert resolve_theme("nonexistent") == DEFAULT_THEME
     assert detect_system_theme() in ("dark", "light"), "OS theme not detected"
-    print(f"✓ System theme = {SYSTEM_THEME} (native look), OS theme: {detect_system_theme()}")
+    print(f"✓ System theme = {SYSTEM_THEME} (follows the OS), OS theme: {detect_system_theme()}")
 
     # --- Persistence in settings.json ---
     original = SETTINGS_FILE.read_text(encoding="utf-8") if SETTINGS_FILE.exists() else None
@@ -842,14 +842,14 @@ def test_18_1_theme_toggle():
     from gui.main_window import MainWindow
     from gui.settings_dialog import SettingsDialog
 
-    # Persist "system" so the window starts with the native look
+    # Persist "system" so the window starts with the theme of the OS
     save_theme(SYSTEM_THEME)
 
     window = MainWindow()
 
-    # Default: native OS look (no custom stylesheet)
-    assert not window.styleSheet(), f"Expected native look, got: {window.styleSheet()[:40]}"
-    print("✓ Default theme keeps the native look")
+    # Default: the shipped stylesheet that matches the OS setting
+    assert window.styleSheet() == load_theme_qss(detect_system_theme())
+    print("✓ Default theme follows the OS setting")
 
     # Live switch through the settings dialog signal
     window.on_theme_changed("light")
@@ -861,8 +861,8 @@ def test_18_1_theme_toggle():
     print("✓ Theme switched back to dark")
 
     window.on_theme_changed(SYSTEM_THEME)
-    assert not window.styleSheet(), "System theme must restore the native look"
-    print("✓ System theme restores the native look")
+    assert window.styleSheet() == load_theme_qss(detect_system_theme())
+    print("✓ System theme follows the OS setting")
 
     # Settings dialog exposes the theme options
     dialog = SettingsDialog(window)
@@ -927,7 +927,7 @@ def test_gui_behaviour():
     from unittest import mock
     try:
         from PyQt6.QtCore import QSettings, QTimer
-        from PyQt6.QtWidgets import QApplication, QMessageBox
+        from PyQt6.QtWidgets import QApplication, QMessageBox, QPushButton
     except ImportError:
         print("  (PyQt6 not available - skipped)")
         return True
@@ -996,6 +996,25 @@ def test_gui_behaviour():
     append_entry("backup", None, [], "success", None)
     window.tabs.setCurrentIndex(2)
     assert history.table.rowCount() == len(load_log())
+
+    # Only a real conflict is marked red, not entries that share an IP
+    hosts = paths.HOSTS_FILE.read_text(encoding="utf-8")
+    paths.HOSTS_FILE.write_text("127.0.0.1\tlocalhost\n10.0.0.5\tapi.local\n", encoding="utf-8")
+    preview.set_queue_data([{"ip": "127.0.0.1", "domain": d} for d in ("shop.local", "api.local")])
+    marked = [preview.preview_text.toPlainText().splitlines()[i] for i in preview.highlighter.conflict_lines]
+    assert marked == ["+ 127.0.0.1\tapi.local"], marked
+    paths.HOSTS_FILE.write_text(hosts, encoding="utf-8")
+
+    # Backup: the manual button is on the page and row buttons are not cut off
+    backup = window.tabs.widget(3)
+    paths.BACKUP_DIR.mkdir(parents=True, exist_ok=True)
+    (paths.BACKUP_DIR / "hosts.20260101-000000.bak").write_text("x", encoding="utf-8")
+    window.tabs.setCurrentIndex(3)
+    app.processEvents()
+    assert backup.manual_backup_btn.isVisible()
+    for button in backup.table.cellWidget(0, 3).findChildren(QPushButton):
+        hint = button.sizeHint()
+        assert button.width() >= hint.width() and button.height() >= hint.height(), button.text()
 
     # Exit and Apply ask first; answering No changes nothing
     window.tabs.setCurrentIndex(1)

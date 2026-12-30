@@ -16,7 +16,7 @@ from gui.preview_panel import PreviewPanel
 from gui.history_panel import HistoryPanel
 from gui.backup_panel import BackupPanel
 from gui.import_panel import ImportExportPanel
-from gui.styles import apply_theme, load_theme, save_theme
+from gui.styles import SYSTEM_THEME, apply_theme, load_theme, resolve_theme, save_theme
 from gui.toast import ToastManager
 
 
@@ -67,6 +67,8 @@ class MainWindow(QMainWindow):
 
         # Apply stylesheet (theme from settings.json)
         apply_theme(self, load_theme())
+        # "System Default" follows the OS while the app is open
+        QApplication.styleHints().colorSchemeChanged.connect(self._on_system_theme_changed)
 
     def _setup_toolbar(self):
         """Setup top toolbar with action buttons."""
@@ -257,9 +259,22 @@ class MainWindow(QMainWindow):
 
     def on_theme_changed(self, theme_name: str):
         """Switch theme instantly and persist the choice."""
-        apply_theme(self, theme_name)
+        self._switch_theme(theme_name)
         save_theme(theme_name)
         self.show_toast(f"Theme changed: {theme_name}")
+
+    def _on_system_theme_changed(self):
+        """Follow the OS light/dark switch when the theme is System Default."""
+        if resolve_theme(load_theme()) == SYSTEM_THEME:
+            self._switch_theme(SYSTEM_THEME)
+
+    def _switch_theme(self, theme_name: str):
+        """Apply a theme and redraw the text colours that are set from Python."""
+        apply_theme(self, theme_name)
+        inject, preview, history = (self.tabs.widget(i) for i in range(3))
+        inject._refresh_table()
+        preview.highlighter.rehighlight()
+        history.refresh_table()
 
     def on_exit(self):
         """Exit application with confirmation if queue not empty."""

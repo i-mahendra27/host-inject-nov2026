@@ -27,10 +27,10 @@ class ToastWidget(QWidget):
 
         # Style based on type
         colors = {
-            "success": ("#10b981", "#065f46"),
-            "error": ("#ef4444", "#7f1d1d"),
-            "warning": ("#f59e0b", "#78350f"),
-            "info": ("#6366f1", "#3730a3"),
+            "success": ("#047857", "#065f46"),
+            "error": ("#dc2626", "#7f1d1d"),
+            "warning": ("#b45309", "#78350f"),
+            "info": ("#4f46e5", "#3730a3"),
         }
         bg_color, border_color = colors.get(toast_type, colors["info"])
         icon = {

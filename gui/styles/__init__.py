@@ -16,6 +16,25 @@ THEME_LABELS = {
     "light": "Light",
 }
 
+# Text colours set from Python (tables, diff), readable on each theme's background
+THEME_COLORS = {
+    "dark": {
+        "muted": "#9aa1b2", "success": "#34d399", "warning": "#fbbf24",
+        "error": "#f87171", "ip": "#60a5fa",
+    },
+    "light": {
+        "muted": "#5b6475", "success": "#047857", "warning": "#92400e",
+        "error": "#b91c1c", "ip": "#1d4ed8",
+    },
+}
+
+_active_theme = "light"
+
+
+def theme_color(role: str) -> str:
+    """Hex colour of a role (see THEME_COLORS) in the theme now in use."""
+    return THEME_COLORS[_active_theme][role]
+
 
 def get_available_themes() -> list[str]:
     """Return the names of the themes shipped with the app (dark, light)."""
@@ -79,25 +98,24 @@ def resolve_theme(theme_name: str) -> str:
 def apply_theme(widget, theme_name: str = DEFAULT_THEME) -> bool:
     """Apply a theme to a widget.
 
-    'system' keeps the native OS look (no custom QSS), 'dark' and 'light'
-    apply the shipped stylesheets. Returns True when a theme was applied.
+    'system' uses the shipped stylesheet that matches the OS setting.
+    Returns True when a theme was applied.
     """
+    global _active_theme
     name = resolve_theme(theme_name)
-
     if name == SYSTEM_THEME:
-        # Native OS look - clear any custom stylesheet
-        widget.setStyleSheet("")
-        return True
+        name = detect_system_theme()
 
     qss = load_theme_qss(name)
     if not qss:
         return False
+    _active_theme = name
     widget.setStyleSheet(qss)
     return True
 
 
 def apply_stylesheet(widget) -> bool:
-    """Apply the default theme (native OS look) to a widget."""
+    """Apply the default theme (follows the OS setting) to a widget."""
     return apply_theme(widget, DEFAULT_THEME)
 
 
@@ -114,7 +132,7 @@ def _read_settings() -> dict:
 
 
 def load_theme() -> str:
-    """Load the persisted theme name (defaults to 'dark')."""
+    """Load the persisted theme name (defaults to 'system')."""
     value = _read_settings().get("theme", DEFAULT_THEME)
     if not isinstance(value, str) or not value.strip():
         return DEFAULT_THEME
