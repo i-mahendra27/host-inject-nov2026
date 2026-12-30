@@ -160,17 +160,12 @@ class BackupPanel(QWidget):
 
         from core.hosts_writer import restore_hosts_elevated
 
-        # Read backup content
-        content = read_backup(backup_path)
-        lines = content.splitlines(keepends=True)
-
         # Write with elevation
-        success, error_code = restore_hosts_elevated(lines)
+        success, error_code = restore_hosts_elevated(backup_path)
 
         if success:
             append_entry(action="restore", tag=None, entries=[], status="success", backup_path=backup_path)
-            self.refresh_table()
-            self.main_window._update_undo_state()
+            self.main_window._refresh_backup_state()
             self.main_window.show_toast("Hosts file restored!")
         elif error_code == 1:
             self.main_window.show_warning("Elevation cancelled. Run as administrator.")
@@ -180,6 +175,8 @@ class BackupPanel(QWidget):
             self.main_window.show_warning("File is in use, try again")
         elif error_code == 5:  # EXIT_TIMEOUT
             self.main_window.show_warning("No response from the administrator process. Check the hosts file before retrying.")
+        elif error_code == 6:  # EXIT_READ_FAILED
+            self.main_window.show_toast("Cannot read the backup file. Nothing was changed.", is_error=True)
         else:
             self.main_window.show_toast("Restore failed - check UAC", is_error=True)
 

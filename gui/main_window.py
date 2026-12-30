@@ -1,7 +1,6 @@
 """Main window for Host Inject GUI."""
 import sys
 import json
-from pathlib import Path
 
 from PyQt6.QtWidgets import (
     QApplication, QMainWindow, QTabWidget, QWidget,
@@ -96,7 +95,7 @@ class MainWindow(QMainWindow):
         self.action_undo = QAction("↩ Undo", self)
         self.action_undo.setToolTip("Undo last inject [Ctrl+Z]")
         self.action_undo.triggered.connect(self.on_undo)
-        self._update_undo_state()
+        self._refresh_backup_state()
         toolbar.addAction(self.action_undo)
 
         toolbar.addSeparator()
@@ -144,10 +143,11 @@ class MainWindow(QMainWindow):
         # Ctrl+Enter - Apply (in preview tab)
         self.shortcut_apply = QKeySequence("Ctrl+Return")
 
-    def _update_undo_state(self):
-        """Update undo button enabled state based on backup availability."""
+    def _refresh_backup_state(self):
+        """Update undo button and backup table after the backups changed."""
         from core.backup_manager import has_available_backups
         self.action_undo.setEnabled(has_available_backups())
+        self.tabs.widget(3).refresh_table()  # Backup tab
 
     def _setup_statusbar(self):
         """Setup bottom status bar with green dot indicator."""
@@ -258,9 +258,9 @@ class MainWindow(QMainWindow):
 
     def on_undo(self):
         """Undo last inject operation."""
-        from core.backup_manager import list_backups, mark_backup_used
+        from core.backup_manager import list_undo_backups, mark_backup_used
         from core.audit_logger import append_entry
-        backups = list_backups()
+        backups = list_undo_backups()
         if not backups:
             self.show_toast("No backup available to undo", is_error=True)
             return
@@ -280,11 +280,7 @@ class MainWindow(QMainWindow):
         # Spawn elevated restore
         from core.hosts_writer import restore_hosts_elevated
 
-        latest = Path(backups[0]["path"])
-        content = latest.read_text(encoding='utf-8', errors='ignore')
-        lines = content.splitlines(keepends=True)
-
-        success, error_code = restore_hosts_elevated(lines)
+        success, error_code = restore_hosts_elevated(backups[0]["path"], undo=True)
 
         if success:
             # Mark backup as used
@@ -292,8 +288,7 @@ class MainWindow(QMainWindow):
             # Log undo action
             append_entry(action="undo", tag=None, entries=[], status="success", backup_path=backups[0]["path"])
             self.show_toast("Undo successful - hosts restored")
-            # Refresh undo button state
-            self._update_undo_state()
+            self._refresh_backup_state()
         elif error_code == 1:  # UAC cancelled
             self.show_warning("Elevation cancelled. Run as administrator.")
         elif error_code == 2:  # Write failed
@@ -302,6 +297,8 @@ class MainWindow(QMainWindow):
             self.show_warning("File is in use, try again")
         elif error_code == 5:  # EXIT_TIMEOUT
             self.show_warning("No response from the administrator process. Check the hosts file before retrying.")
+        elif error_code == 6:  # EXIT_READ_FAILED
+            self.show_toast("Cannot read the backup file. Nothing was changed.", is_error=True)
         else:
             self.show_toast("Undo failed - check UAC", is_error=True)
 

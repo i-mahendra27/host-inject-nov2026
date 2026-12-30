@@ -16,10 +16,24 @@ project_root = Path(__file__).parent.parent
 sys.path.insert(0, str(project_root))
 os.chdir(project_root)
 
-from core.validator import validate_ip, validate_domain
+# Point all app data (and the hosts file) at a temp folder BEFORE importing the
+# app modules, so tests never touch the real backups, audit log or hosts file.
+from utils import paths
+
+_tmp_root = tempfile.TemporaryDirectory()
+_tmp = Path(_tmp_root.name)
+paths.HOSTS_FILE = _tmp / "hosts"
+paths.BACKUP_DIR = _tmp / "backup"
+paths.AUDIT_DIR = _tmp / "audit"
+paths.AUDIT_LOG = paths.AUDIT_DIR / "log.json"
+paths.SETTINGS_FILE = _tmp / "settings.json"
+paths.PROFILES_DIR = _tmp / "profiles"
+paths.HOSTS_FILE.write_text("127.0.0.1\tlocalhost\n", encoding="utf-8")
+
+from core.validator import is_valid_entry, validate_ip, validate_domain
 from core.hosts_writer import format_entries, check_duplicates
 from core.hosts_reader import get_current_hosts
-from core.backup_manager import create_backup, list_backups, rotate_backups, mark_backup_used, has_available_backups
+from core.backup_manager import list_backups, list_undo_backups, rotate_backups, mark_backup_used, has_available_backups
 from core.audit_logger import load_log, append_entry, save_log
 
 
@@ -43,25 +57,72 @@ def test_12_2_inject_flow():
     return True
 
 
+def _clear_backups():
+    for path in paths.BACKUP_DIR.glob("*"):
+        path.unlink()
+
+
+def _apply(domain: str) -> int:
+    """Run the elevated part of Apply; returns the exit code."""
+    from core.hosts_writer import write_hosts_from_queue
+    return write_hosts_from_queue([{"ip": "10.0.0.1", "domain": domain}], str(_tmp / "queue.json"))
+
+
+def _undo():
+    """Run Undo the way main_window does, without UAC."""
+    from core.hosts_writer import restore_hosts_from_file
+    latest = list_undo_backups()[0]["path"]
+    source = _tmp / "restore.txt"
+    source.write_bytes(Path(latest).read_bytes())
+    assert restore_hosts_from_file(str(source), undo=True) == 0
+    assert mark_backup_used(latest)
+
+
 def test_12_3_undo_flow():
-    """Test undo flow."""
+    """Repeated undo steps back through older states, never redoes."""
     print("\n=== Test 12.3: Undo Flow ===")
+    import time
 
-    backups = list_backups()
-    has_backup = has_available_backups()
-    print(f"Available backups: {len(backups)}")
-    print(f"has_available_backups(): {has_backup}")
+    _clear_backups()
+    assert not has_available_backups()
+    states = [paths.HOSTS_FILE.read_bytes()]
+    for domain in ("one.local", "two.local"):
+        assert _apply(domain) == 0
+        states.append(paths.HOSTS_FILE.read_bytes())
+        time.sleep(1.1)  # backup names have a resolution of one second
 
-    if backups:
-        latest = backups[0]
-        print(f"Latest backup: {latest['filename']}")
-        # Mark as used
-        result = mark_backup_used(latest['path'])
-        print(f"mark_backup_used result: {result}")
-    else:
-        print("No backups available (expected for fresh start)")
+    _undo()
+    assert paths.HOSTS_FILE.read_bytes() == states[1], "first undo must drop two.local"
+    time.sleep(1.1)
+    _undo()
+    assert paths.HOSTS_FILE.read_bytes() == states[0], "second undo must drop one.local"
+    assert not has_available_backups(), "nothing left to undo"
+    assert len(list_backups()) == 2, "undone states stay restorable in the Backup tab"
 
-    print("✓ Undo flow state verified")
+    print("✓ Undo flow verified")
+    return True
+
+
+def test_hosts_content_kept():
+    """Apply keeps non-UTF-8 bytes and never writes when hosts is unreadable."""
+    print("\n=== Test: Hosts Content Kept ===")
+    from unittest import mock
+    from core import hosts_writer as hw
+
+    original = paths.HOSTS_FILE.read_bytes()
+    try:
+        paths.HOSTS_FILE.write_bytes(b"# caf\xe9\n127.0.0.1\tlocalhost\n")
+        assert _apply("keep.local") == 0
+        content = paths.HOSTS_FILE.read_bytes()
+        assert b"caf\xe9" in content and b"keep.local" in content, content
+
+        with mock.patch.object(hw, "open", side_effect=PermissionError, create=True):
+            assert _apply("lost.local") == hw.EXIT_READ_FAILED
+        assert paths.HOSTS_FILE.read_bytes() == content, "hosts must be untouched"
+    finally:
+        paths.HOSTS_FILE.write_bytes(original)
+
+    print("✓ Hosts content kept")
     return True
 
 
@@ -112,21 +173,20 @@ def test_12_4_error_cases():
 
 
 def test_12_5_backup_rotation():
-    """Test backup rotation."""
+    """Rotation keeps the newest backups."""
     print("\n=== Test 12.5: Backup Rotation ===")
 
-    # Create some test backups
-    from utils.paths import BACKUP_DIR
-    BACKUP_DIR.mkdir(parents=True, exist_ok=True)
+    _clear_backups()
+    paths.BACKUP_DIR.mkdir(parents=True, exist_ok=True)
+    for i in range(8):
+        path = paths.BACKUP_DIR / f"hosts.20260101-00000{i}.bak"
+        path.write_text("127.0.0.1\tlocalhost\n", encoding="utf-8")
+        os.utime(path, (1_000_000 + i, 1_000_000 + i))
 
-    # Check rotation function
-    initial_backups = len(list(BACKUP_DIR.glob("hosts.*.bak")))
-    print(f"Current backups: {initial_backups}")
-
-    # Test rotate function
     rotate_backups(max_count=5)
-    after_rotation = len(list(BACKUP_DIR.glob("hosts.*.bak")))
-    print(f"Backups after rotation (max 5): {after_rotation}")
+    left = sorted(p.name for p in paths.BACKUP_DIR.glob("hosts.*.bak"))
+    assert left == [f"hosts.20260101-00000{i}.bak" for i in range(3, 8)], left
+    _clear_backups()
 
     print("✓ Backup rotation verified")
     return True
@@ -531,6 +591,27 @@ def test_16_2_profile_flow():
         assert reloaded[0]["tag"] == "Dev Env", "Tag lost on import"
         print("✓ Profile reimported from CSV with all entries")
 
+    # --- Entry validation used when loading a profile into the queue ---
+    ok = {"ip": "10.0.0.1", "domain": "a.local", "tag": None}
+    for good in (ok, {**ok, "ip": "::1"}, {**ok, "domain": "*.a.local", "wildcard": True},
+                 {"type": "comment", "comment": "note", "ip": "", "domain": ""}):
+        assert is_valid_entry(good), good
+    for bad in ("text", {}, {**ok, "ip": "999.1.1.1"}, {**ok, "ip": 5}, {**ok, "domain": "a b"},
+                {**ok, "tag": "x\n1.2.3.4 evil.com"}, {**ok, "ip": "::1%\n1.2.3.4 evil.com"},
+                {"comment": "x\n1.2.3.4 evil.com"}):
+        assert not is_valid_entry(bad), bad
+    print("✓ Invalid profile entries detected")
+
+    # --- File that is not a profile is rejected ---
+    (paths.PROFILES_DIR / "broken.json").write_text('{"entries": "x"}', encoding="utf-8")
+    try:
+        pm.load_profile("broken")
+        raise AssertionError("Broken profile must raise ValueError")
+    except ValueError:
+        assert not any(p["name"] == "broken" for p in pm.list_profiles())
+        pm.delete_profile("broken")
+    print("✓ Broken profile rejected")
+
     # --- Empty profile loads as empty ---
     pm.save_profile("Empty Profile", [])
     empty = pm.load_profile("Empty Profile")
@@ -854,7 +935,7 @@ def test_9_elevated_result():
 
         # PyInstaller build: the exe is the app, no script argument
         with mock.patch.object(sys, "frozen", True, create=True):
-            assert hw.restore_hosts_elevated(["127.0.0.1\tlocalhost\n"]) == (True, 0)
+            assert hw.restore_hosts_elevated(paths.HOSTS_FILE) == (True, 0)
         assert calls[-1]["lpParameters"].startswith('--restore "')
 
         for code in (2, 3, 4):
@@ -862,7 +943,7 @@ def test_9_elevated_result():
             assert hw.write_hosts_elevated([]) == (False, code)
 
         state["wait"] = 258  # WAIT_TIMEOUT
-        assert hw.restore_hosts_elevated([]) == (False, hw.EXIT_TIMEOUT)
+        assert hw.restore_hosts_elevated(paths.HOSTS_FILE, undo=True) == (False, hw.EXIT_TIMEOUT)
         os.unlink(tmp_of(calls[-1]))  # kept on purpose, process may still read it
 
         state["cancel"] = True
@@ -881,6 +962,7 @@ def main():
         ("9 - Elevated Result", test_9_elevated_result),
         ("12.2 - Inject Flow", test_12_2_inject_flow),
         ("12.3 - Undo Flow", test_12_3_undo_flow),
+        ("Hosts Content Kept", test_hosts_content_kept),
         ("12.4 - Error Cases", test_12_4_error_cases),
         ("12.5 - Backup Rotation", test_12_5_backup_rotation),
         ("12.6 - Import CSV", test_12_6_import_csv),

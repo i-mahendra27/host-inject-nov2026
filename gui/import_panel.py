@@ -7,7 +7,7 @@ from PyQt6.QtWidgets import (
 from PyQt6.QtCore import QThread, pyqtSignal
 from PyQt6.QtGui import QColor
 
-from core.validator import validate_ip, validate_domain
+from core.validator import is_valid_entry, validate_ip, validate_domain
 from core.audit_logger import load_log
 from core.url_importer import (
     UrlImportError, fetch_hosts_from_url, is_http_url, validate_url
@@ -265,11 +265,22 @@ class ImportExportPanel(QWidget):
             self.main_window.show_warning(f"Profile '{name}' is empty - queue unchanged")
             return
 
+        valid = [e for e in entries if is_valid_entry(e)]
+        skipped = len(entries) - len(valid)
+        if not valid:
+            self.main_window.show_warning(f"Profile '{name}' has no valid entries - queue unchanged")
+            return
+
         inject_panel = self.main_window.tabs.widget(0)
-        inject_panel.queue = list(entries)
+        inject_panel.queue = valid
         inject_panel._refresh_table()
         self.main_window.tabs.setCurrentIndex(0)
-        self.main_window.show_toast(f"Profile '{name}' loaded ({len(entries)} entries)")
+        if skipped:
+            self.main_window.show_warning(
+                f"Profile '{name}' loaded ({len(valid)} entries, {skipped} invalid skipped)"
+            )
+        else:
+            self.main_window.show_toast(f"Profile '{name}' loaded ({len(valid)} entries)")
 
     def _on_export_profile(self):
         """Export a profile to CSV."""

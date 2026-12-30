@@ -55,13 +55,17 @@ def save_profile(name: str, entries: list[dict]) -> str:
 def load_profile(name: str) -> list[dict]:
     """
     Load entries of a named profile.
-    Raises FileNotFoundError if the profile does not exist.
+    Raises FileNotFoundError if the profile does not exist,
+    ValueError if the file is not a profile.
     """
     path = _profile_path(name)
     if not path.exists():
         raise FileNotFoundError(f"Profile '{name}' not found")
     payload = json.loads(path.read_text(encoding="utf-8"))
-    return payload.get("entries", [])
+    entries = payload.get("entries", []) if isinstance(payload, dict) else None
+    if not isinstance(entries, list) or not all(isinstance(e, dict) for e in entries):
+        raise ValueError(f"Profile '{name}' is not a valid profile file")
+    return entries
 
 
 def list_profiles() -> list[dict]:
@@ -75,7 +79,9 @@ def list_profiles() -> list[dict]:
             payload = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             continue
-        entries = payload.get("entries", [])
+        entries = payload.get("entries", []) if isinstance(payload, dict) else None
+        if not isinstance(entries, list):
+            continue
         profiles.append({
             "name": payload.get("name") or path.stem,
             "path": str(path),

@@ -39,12 +39,12 @@ if __name__ == "__main__":
                 sys.exit(2)
         else:
             sys.exit(2)
-    elif len(sys.argv) >= 3 and sys.argv[1] == "--restore":
+    elif len(sys.argv) >= 3 and sys.argv[1] in ("--restore", "--undo"):
         restore_path = sys.argv[2]
         if os.path.exists(restore_path):
             try:
                 from core.hosts_writer import restore_hosts_from_file
-                exit_code = restore_hosts_from_file(restore_path)
+                exit_code = restore_hosts_from_file(restore_path, undo=sys.argv[1] == "--undo")
                 sys.exit(exit_code)
             except Exception:
                 try:

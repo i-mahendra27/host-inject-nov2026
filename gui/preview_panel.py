@@ -258,7 +258,7 @@ class PreviewPanel(QWidget):
             self.main_window.show_toast(f"✅ {len(self.queue)} entries injected")
             self.main_window.switch_to_inject()
             self.main_window.clear_queue()
-            self.main_window._update_undo_state()
+            self.main_window._refresh_backup_state()
         elif error_code == 1:  # EXIT_UAC_CANCELLED
             self.main_window.show_warning("Elevation cancelled. Run as administrator.")
         elif error_code == 2:  # EXIT_WRITE_FAILED
@@ -269,5 +269,7 @@ class PreviewPanel(QWidget):
             self.main_window.show_toast("Backup failed. Inject cancelled.", is_error=True)
         elif error_code == 5:  # EXIT_TIMEOUT
             self.main_window.show_warning("No response from the administrator process. Check the hosts file before retrying.")
+        elif error_code == 6:  # EXIT_READ_FAILED
+            self.main_window.show_toast("Cannot read the hosts file. Nothing was changed.", is_error=True)
         else:
             self.main_window.show_toast("Failed to write hosts file.", is_error=True)

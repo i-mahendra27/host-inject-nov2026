@@ -3,6 +3,7 @@ import sys
 import os
 import json
 import tempfile
+from pathlib import Path
 from typing import Any
 
 from utils.paths import APP_ROOT, HOSTS_FILE
@@ -21,6 +22,7 @@ EXIT_WRITE_FAILED = 2
 EXIT_FILE_LOCKED = 3
 EXIT_BACKUP_FAILED = 4
 EXIT_TIMEOUT = 5
+EXIT_READ_FAILED = 6
 
 ELEVATED_TIMEOUT_MS = 60_000
 
@@ -69,13 +71,13 @@ def _run_elevated(flag: str, tmp_path: str) -> int:
     return win32process.GetExitCodeProcess(process)
 
 
-def _run_elevated_with_file(flag: str, suffix: str, content: str) -> tuple[bool, int]:
+def _run_elevated_with_file(flag: str, suffix: str, content: bytes) -> tuple[bool, int]:
     """Pass content to the elevated process via temp file, return (success, error_code)."""
     tmp_path = None
     exit_code = EXIT_WRITE_FAILED
     try:
         fd, tmp_path = tempfile.mkstemp(suffix=suffix)
-        with os.fdopen(fd, 'w', encoding='utf-8') as f:
+        with os.fdopen(fd, 'wb') as f:
             f.write(content)
         exit_code = _run_elevated(flag, tmp_path)
     except Exception:
@@ -95,7 +97,7 @@ def write_hosts_elevated(queue: list[dict[str, Any]]) -> tuple[bool, int]:
     Write hosts file with UAC elevation and wait for the result.
     Returns (success, error_code), error_code is one of the EXIT_* constants.
     """
-    return _run_elevated_with_file("--apply", ".json", json.dumps(queue, ensure_ascii=False))
+    return _run_elevated_with_file("--apply", ".json", json.dumps(queue).encode("utf-8"))
 
 
 def write_hosts_from_queue(queue: list[dict[str, Any]], output_path: str) -> int:
@@ -107,21 +109,26 @@ def write_hosts_from_queue(queue: list[dict[str, Any]], output_path: str) -> int
     from core.audit_logger import append_entry
     import shutil
 
-    # Create backup first (in elevated process)
+    # Abort when unreadable: writing without the current content would erase it.
+    # surrogateescape keeps bytes that are not valid UTF-8 intact on write.
+    try:
+        with open(HOSTS_FILE, 'r', encoding='utf-8', errors='surrogateescape') as f:
+            existing_lines = f.readlines()
+    except Exception:
+        return EXIT_READ_FAILED
+
+    # Create backup before writing (in elevated process)
     backup_path = create_backup()
     if backup_path is None:
         return EXIT_BACKUP_FAILED
 
     try:
-        # Read current hosts
-        existing_lines = read_hosts()
-
         # Combine: existing (comments preserved) + blank line + new
         content = build_hosts_content(existing_lines, queue)
 
         # Try to write
         try:
-            with open(HOSTS_FILE, 'w', encoding='utf-8') as f:
+            with open(HOSTS_FILE, 'w', encoding='utf-8', errors='surrogateescape') as f:
                 f.write(content)
         except PermissionError:
             return EXIT_FILE_LOCKED
@@ -156,15 +163,19 @@ def write_hosts_from_queue(queue: list[dict[str, Any]], output_path: str) -> int
         return EXIT_WRITE_FAILED
 
 
-def restore_hosts_elevated(lines: list[str]) -> tuple[bool, int]:
+def restore_hosts_elevated(backup_path: Path | str, undo: bool = False) -> tuple[bool, int]:
     """
-    Restore hosts file with UAC elevation (undo/restore) and wait for the result.
+    Restore hosts file from a backup with UAC elevation and wait for the result.
     Returns (success, error_code), error_code is one of the EXIT_* constants.
     """
-    return _run_elevated_with_file("--restore", ".txt", "".join(lines))
+    try:
+        content = Path(backup_path).read_bytes()
+    except OSError:
+        return False, EXIT_READ_FAILED
+    return _run_elevated_with_file("--undo" if undo else "--restore", ".txt", content)
 
 
-def restore_hosts_from_file(file_path: str) -> int:
+def restore_hosts_from_file(file_path: str, undo: bool = False) -> int:
     """
     Restore hosts from backup file (called by elevated process).
     Returns exit code.
@@ -173,7 +184,7 @@ def restore_hosts_from_file(file_path: str) -> int:
     import shutil
 
     # Create backup before restore (in elevated process)
-    backup_path = create_backup()
+    backup_path = create_backup(before_undo=undo)
     if backup_path is None:
         return EXIT_BACKUP_FAILED
 

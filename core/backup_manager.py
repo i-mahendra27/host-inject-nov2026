@@ -7,15 +7,16 @@ from pathlib import Path
 from utils.paths import HOSTS_FILE, BACKUP_DIR
 
 
-def create_backup() -> Path | None:
+def create_backup(before_undo: bool = False) -> Path | None:
     """
     Copy hosts file to BACKUP_DIR/hosts.YYYYMMDD-HHmmss.bak
+    (.undo.bak when taken before an undo: restorable, but skipped by Undo).
     Returns backup path or None if failed.
     """
     try:
         BACKUP_DIR.mkdir(parents=True, exist_ok=True)
         timestamp = datetime.now().strftime("%Y%m%d-%H%M%S")
-        backup_path = BACKUP_DIR / f"hosts.{timestamp}.bak"
+        backup_path = BACKUP_DIR / f"hosts.{timestamp}{'.undo' if before_undo else ''}.bak"
         shutil.copy2(HOSTS_FILE, backup_path)
         rotate_backups()
         return backup_path
@@ -64,6 +65,11 @@ def list_backups() -> list[dict]:
     return backups
 
 
+def list_undo_backups() -> list[dict]:
+    """Backups Undo can step back to, newest first."""
+    return [b for b in list_backups() if not b["filename"].endswith(".undo.bak")]
+
+
 def read_backup(backup_path: Path | str) -> str:
     """Read and return backup file content."""
     with open(backup_path, 'r', encoding='utf-8', errors='ignore') as f:
@@ -94,4 +100,4 @@ def mark_backup_used(backup_path: Path | str) -> bool:
 
 def has_available_backups() -> bool:
     """Check if there are any backups available for undo."""
-    return len(list(BACKUP_DIR.glob("hosts.*.bak"))) > 0
+    return bool(list_undo_backups())

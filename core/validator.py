@@ -207,6 +207,30 @@ def validate_wildcard_domain(domain: str) -> bool:
     return validate_domain(base_domain)
 
 
+def is_valid_entry(entry) -> bool:
+    """
+    Check a queue entry from an external source (e.g. a profile file).
+    Line breaks are rejected: they would add extra lines to the hosts file.
+    """
+    if not isinstance(entry, dict):
+        return False
+
+    for key in ("comment", "tag"):
+        text = entry.get(key) or ""
+        if not isinstance(text, str) or len(text.splitlines()) > 1:
+            return False
+    if entry.get("comment"):
+        return True
+
+    ip, domain = entry.get("ip"), entry.get("domain")
+    if not isinstance(ip, str) or not isinstance(domain, str):
+        return False
+    return (
+        len(ip.split()) == 1 and validate_ip(ip)
+        and (validate_domain(domain) or validate_wildcard_domain(domain))
+    )
+
+
 def normalize_domain(domain: str) -> str:
     """Lowercase domain and strip trailing dot."""
     return domain.strip().lower().rstrip(".")
