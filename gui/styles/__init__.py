@@ -1,0 +1,135 @@
+"""Styles module for loading and applying QSS themes."""
+import json
+import os
+from pathlib import Path
+
+from utils.paths import SETTINGS_FILE
+
+THEMES_DIR = Path(__file__).parent
+
+DEFAULT_THEME = SYSTEM_THEME = "system"
+
+# Display labels for the theme selector
+THEME_LABELS = {
+    SYSTEM_THEME: "System Default",
+    "dark": "Dark",
+    "light": "Light",
+}
+
+
+def get_available_themes() -> list[str]:
+    """Return the names of the themes shipped with the app (dark, light)."""
+    return sorted(p.stem for p in THEMES_DIR.glob("*.qss"))
+
+
+def get_theme_path(theme_name: str) -> Path:
+    """Path of the QSS file for a theme."""
+    return THEMES_DIR / f"{theme_name}.qss"
+
+
+def load_theme_qss(theme_name: str) -> str:
+    """Read the QSS content of a theme (empty string when missing)."""
+    path = get_theme_path(theme_name)
+    if not path.exists():
+        return ""
+    try:
+        return path.read_text(encoding="utf-8")
+    except OSError:
+        return ""
+
+
+def detect_system_theme() -> str:
+    """Detect the OS theme ('dark' or 'light')."""
+    try:
+        from PyQt6.QtCore import Qt
+        from PyQt6.QtGui import QGuiApplication
+
+        app = QGuiApplication.instance()
+        if app is not None:
+            scheme = app.styleHints().colorScheme()
+            if scheme == Qt.ColorScheme.Dark:
+                return "dark"
+            if scheme == Qt.ColorScheme.Light:
+                return "light"
+    except Exception:
+        pass
+
+    if os.name == "nt":
+        try:
+            import winreg
+
+            key_path = r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, key_path) as key:
+                value, _ = winreg.QueryValueEx(key, "AppsUseLightTheme")
+            return "light" if value else "dark"
+        except OSError:
+            pass
+
+    return "light"
+
+
+def resolve_theme(theme_name: str) -> str:
+    """Resolve a theme name to a valid choice ('system', 'dark', 'light')."""
+    name = (theme_name or "").strip().lower()
+    if name == SYSTEM_THEME or name in get_available_themes():
+        return name
+    return DEFAULT_THEME
+
+
+def apply_theme(widget, theme_name: str = DEFAULT_THEME) -> bool:
+    """Apply a theme to a widget.
+
+    'system' keeps the native OS look (no custom QSS), 'dark' and 'light'
+    apply the shipped stylesheets. Returns True when a theme was applied.
+    """
+    name = resolve_theme(theme_name)
+
+    if name == SYSTEM_THEME:
+        # Native OS look - clear any custom stylesheet
+        widget.setStyleSheet("")
+        return True
+
+    qss = load_theme_qss(name)
+    if not qss:
+        return False
+    widget.setStyleSheet(qss)
+    return True
+
+
+def apply_stylesheet(widget) -> bool:
+    """Apply the default theme (native OS look) to a widget."""
+    return apply_theme(widget, DEFAULT_THEME)
+
+
+def _read_settings() -> dict:
+    """Read settings.json (empty dict when missing or invalid)."""
+    try:
+        if SETTINGS_FILE.exists():
+            data = json.loads(SETTINGS_FILE.read_text(encoding="utf-8"))
+            if isinstance(data, dict):
+                return data
+    except (OSError, ValueError):
+        pass
+    return {}
+
+
+def load_theme() -> str:
+    """Load the persisted theme name (defaults to 'dark')."""
+    value = _read_settings().get("theme", DEFAULT_THEME)
+    if not isinstance(value, str) or not value.strip():
+        return DEFAULT_THEME
+    return value.strip()
+
+
+def save_theme(theme_name: str) -> bool:
+    """Persist the theme name in settings.json."""
+    settings = _read_settings()
+    settings["theme"] = theme_name
+    try:
+        SETTINGS_FILE.parent.mkdir(parents=True, exist_ok=True)
+        SETTINGS_FILE.write_text(
+            json.dumps(settings, indent=2, ensure_ascii=False), encoding="utf-8"
+        )
+        return True
+    except OSError:
+        return False
