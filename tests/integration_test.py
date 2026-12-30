@@ -890,6 +890,127 @@ def test_18_1_theme_toggle():
     return True
 
 
+def test_validation_and_override():
+    """Strict IP/domain checks, several domains per hosts line, large hosts file."""
+    print("\n=== Test: Validation and Override ===")
+    from core.hosts_writer import build_hosts_content
+    from core.validator import find_queue_conflicts, parse_hosts_entries
+
+    for bad in ("a..b", ".", ".a.com"):
+        assert not validate_domain(bad), bad
+    assert validate_domain("a.com.")
+    for bad in (":1:2:3:4:5:6:7", "1_0::1", "::1%\n1.2.3.4 evil"):
+        assert not validate_ip(bad), bad
+    for good in ("::1", "fe80::1%eth0", "::ffff:1.2.3.4", "2001:db8::1"):
+        assert validate_ip(good), good
+
+    # Second domain on a line is seen, and overriding the first one keeps it
+    lines = ["10.0.0.1 a.com b.com # keep\n"]
+    conflicts = find_queue_conflicts(
+        [{"comment": "x"}, {"ip": "2.2.2.2", "domain": "b.com"}], parse_hosts_entries(lines))
+    assert [(c["row"], c["type"]) for c in conflicts] == [(1, "domain_ip")], conflicts
+    content = build_hosts_content(lines, [{"ip": "2.2.2.2", "domain": "a.com", "override": True}])
+    assert content == "10.0.0.1\tb.com # keep\n\n2.2.2.2\ta.com\n", repr(content)
+
+    # Would take hours if every queue entry were compared with every hosts line
+    big = [{"ip": "0.0.0.0", "domain": f"d{i}.com"} for i in range(50_000)]
+    existing = parse_hosts_entries([f"0.0.0.0 d{i}.com\n" for i in range(50_000)])
+    find_queue_conflicts(big, existing)
+
+    print("✓ Validation and override verified")
+    return True
+
+
+def test_gui_behaviour():
+    """Panels react the way the user expects (needs PyQt6)."""
+    print("\n=== Test: GUI Behaviour ===")
+    from unittest import mock
+    try:
+        from PyQt6.QtCore import QSettings, QTimer
+        from PyQt6.QtWidgets import QApplication, QMessageBox
+    except ImportError:
+        print("  (PyQt6 not available - skipped)")
+        return True
+
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    app = QApplication.instance() or QApplication([])
+    from gui.batch_edit_dialog import BatchEditDialog
+    from gui.main_window import MainWindow
+
+    window = MainWindow()
+    window.settings = QSettings(str(_tmp / "gui.ini"), QSettings.Format.IniFormat)
+    window.move(300, 200)
+    window.show()
+    inject, preview, history = (window.tabs.widget(i) for i in range(3))
+
+    # Add button follows the tag field in any typing order
+    inject.command_checkbox.setChecked(True)
+    inject.domain_input.setText("x.local")
+    assert not inject.add_btn.isEnabled(), "tag is still empty"
+    inject.tag_input.setText("T")
+    assert inject.add_btn.isEnabled()
+    inject._clear_form()
+
+    # Removing rows must not leave other rows selected
+    inject.queue = [{"ip": f"1.1.1.{i}", "domain": f"d{i}.local", "tag": "T", "command": True}
+                    for i in range(3)]
+    inject._refresh_table()
+    inject.queue_table.selectRow(0)
+    inject._on_remove_selected()
+    assert len(inject.queue) == 2 and not inject.queue_table.selectedItems()
+
+    # Batch edit keeps tags when the tag field is empty, rejects invalid IPs
+    dialog = BatchEditDialog(window, inject.queue[:1])
+    dialog.ip_prefix_input.setText("abc")
+    with mock.patch.object(QMessageBox, "warning") as warning:
+        dialog._on_apply()
+    assert warning.called and inject.queue[0]["ip"] == "1.1.1.1"
+    dialog.ip_prefix_input.setText("9.9.9.9")
+    dialog._on_apply()
+    assert dialog.get_updated_entries()[0]["ip"] == "9.9.9.9"
+    assert dialog.get_updated_entries()[0]["tag"] == "T"
+
+    # Toasts are visible inside the window; "Processing" goes away with the result
+    window.show_loading("Processing")
+    window.show_toast("Done")
+    visible = [t for t in window.toast_manager.toasts if t.isVisible()]
+    assert [t.message_label.text() for t in visible] == ["Done"]
+    assert window.rect().contains(visible[0].geometry())
+
+    # Read opens a dialog that stays open
+    titles = []
+
+    def close_dialog():
+        dialog = app.activeModalWidget()
+        titles.append(dialog and dialog.windowTitle())
+        if dialog:
+            dialog.close()
+
+    QTimer.singleShot(200, close_dialog)
+    window.on_read_hosts()
+    assert titles and titles[0], "Read dialog closed immediately"
+
+    # Tabs refresh when opened
+    window.tabs.setCurrentIndex(1)
+    assert "d1.local" in preview.preview_text.toPlainText()
+    append_entry("backup", None, [], "success", None)
+    window.tabs.setCurrentIndex(2)
+    assert history.table.rowCount() == len(load_log())
+
+    # Exit and Apply ask first; answering No changes nothing
+    window.tabs.setCurrentIndex(1)
+    with mock.patch.object(QMessageBox, "question",
+                           return_value=QMessageBox.StandardButton.No) as question, \
+            mock.patch("core.hosts_writer.write_hosts_elevated") as write:
+        window.on_exit()
+        preview._on_apply_changes()
+    assert question.call_count == 2 and not write.called and window.isVisible()
+    window.close()
+
+    print("✓ GUI behaviour verified")
+    return True
+
+
 def test_9_elevated_result():
     """Elevated runner: command line, exit code mapping, temp file cleanup."""
     print("\n=== Test 9: Elevated Result ===")
@@ -973,6 +1094,8 @@ def main():
         ("16.1 - Import from URL", test_16_1_url_import),
         ("16.2 - Export Profiles", test_16_2_profile_flow),
         ("16.3 - Remote Path Import", test_16_3_remote_path_import),
+        ("Validation and Override", test_validation_and_override),
+        ("GUI Behaviour", test_gui_behaviour),
         ("18.1 - Theme Toggle", test_18_1_theme_toggle),
     ]
 

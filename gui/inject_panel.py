@@ -10,7 +10,7 @@ from PyQt6.QtGui import QColor
 
 from core.validator import (
     validate_ip, validate_domain, validate_wildcard_domain, get_ip_type,
-    check_conflicts, parse_hosts_entries
+    find_queue_conflicts, parse_hosts_entries
 )
 from core.hosts_writer import read_hosts
 
@@ -231,6 +231,8 @@ class InjectPanel(QWidget):
         self.ip_input.textChanged.connect(self._validate_form)
         self.domain_input.textChanged.connect(self._validate_form)
         self.wildcard_checkbox.stateChanged.connect(self._validate_form)
+        self.command_checkbox.stateChanged.connect(self._validate_form)
+        self.tag_input.textChanged.connect(self._validate_form)
 
     def _on_command_toggled(self, checked: bool):
         """Toggle tag input enabled state."""
@@ -407,15 +409,7 @@ class InjectPanel(QWidget):
 
     def _update_conflicts(self):
         """Detect conflicts between queue entries and existing hosts entries."""
-        existing = parse_hosts_entries(read_hosts())
-
-        self.conflicts = []
-        for row, entry in enumerate(self.queue):
-            if entry.get("comment"):
-                continue
-            for conflict in check_conflicts(entry, existing):
-                conflict["row"] = row
-                self.conflicts.append(conflict)
+        self.conflicts = find_queue_conflicts(self.queue, parse_hosts_entries(read_hosts()))
 
         # Conflicts table
         self.conflicts_table.setRowCount(len(self.conflicts))
@@ -551,6 +545,8 @@ class InjectPanel(QWidget):
         for row in rows:
             if 0 <= row < len(self.queue):
                 del self.queue[row]
+        # Selection is by row number and would now point at other entries
+        self.queue_table.clearSelection()
         self.batch_toolbar.setVisible(False)
         self._refresh_table()
 
@@ -572,12 +568,11 @@ class InjectPanel(QWidget):
         if not self.queue:
             QMessageBox.warning(self, "Warning", "Queue is empty!")
             return
-        self.main_window.switch_to_preview(self.queue)
+        self.main_window.switch_to_preview()
 
     def _on_apply(self):
         """Apply whitelist entries."""
         if not self.queue:
             QMessageBox.warning(self, "Warning", "Queue is empty!")
             return
-        self.main_window.switch_to_preview(self.queue)
-        self.main_window.tabs.setCurrentIndex(1)  # Preview tab
+        self.main_window.switch_to_preview()

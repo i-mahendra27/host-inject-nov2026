@@ -5,9 +5,9 @@ import json
 from PyQt6.QtWidgets import (
     QApplication, QMainWindow, QTabWidget, QWidget,
     QVBoxLayout, QHBoxLayout, QToolBar, QStatusBar,
-    QMessageBox, QFileDialog, QTextEdit, QLabel
+    QMessageBox, QFileDialog, QTextEdit, QLabel, QDialog
 )
-from PyQt6.QtCore import Qt, pyqtSignal, QSettings, QTimer
+from PyQt6.QtCore import Qt, QSettings, QTimer
 from PyQt6.QtGui import QAction, QIcon, QKeySequence, QColor
 
 # Import panels
@@ -23,10 +23,6 @@ from gui.toast import ToastManager
 class MainWindow(QMainWindow):
     """Main application window with tabbed interface."""
 
-    # Signals
-    queue_updated = pyqtSignal(list)
-    apply_requested = pyqtSignal(list)
-
     def __init__(self):
         super().__init__()
         self.settings = QSettings("HostInject", "HostInject")
@@ -36,9 +32,6 @@ class MainWindow(QMainWindow):
 
         self.setWindowTitle("Host Inject v1.0")
         self.setMinimumSize(900, 600)
-
-        # Queue state
-        self.queue: list[dict] = []
 
         self._setup_ui()
         self._setup_toolbar()
@@ -145,7 +138,8 @@ class MainWindow(QMainWindow):
 
     def _refresh_backup_state(self):
         """Update undo button and backup table after the backups changed."""
-        from core.backup_manager import has_available_backups
+        from core.backup_manager import has_available_backups, rotate_backups
+        rotate_backups(self.settings.value("max_backups", 50, type=int))
         self.action_undo.setEnabled(has_available_backups())
         self.tabs.widget(3).refresh_table()  # Backup tab
 
@@ -178,21 +172,20 @@ class MainWindow(QMainWindow):
         self.set_ready_status(True)
 
     def _connect_signals(self):
-        """Connect signals between panels."""
-        pass
+        """Refresh a panel when its tab is opened."""
+        self.tabs.currentChanged.connect(self._on_tab_opened)
+
+    def _on_tab_opened(self, index: int):
+        panel = self.tabs.widget(index)
+        if index == 1:  # Preview
+            panel.set_queue_data(self.tabs.widget(0).queue)
+        elif index in (2, 3):  # History, Backup
+            panel.refresh_table()
 
     # --- Public Methods ---
 
-    def update_queue(self, queue: list[dict]):
-        """Update current queue from inject panel."""
-        self.queue = queue
-        self.queue_updated.emit(queue)
-
-    def switch_to_preview(self, queue: list[dict]):
-        """Switch to preview tab with queue data."""
-        self.queue = queue
-        preview_panel = self.tabs.widget(1)  # Preview tab
-        preview_panel.set_queue_data(queue)
+    def switch_to_preview(self):
+        """Switch to preview tab (it loads the queue when opened)."""
         self.tabs.setCurrentIndex(1)
 
     def switch_to_inject(self):
@@ -201,7 +194,6 @@ class MainWindow(QMainWindow):
 
     def clear_queue(self):
         """Clear the current queue and refresh inject panel."""
-        self.queue = []
         inject_panel = self.tabs.widget(0)
         inject_panel.queue = []
         inject_panel._refresh_table()
@@ -209,7 +201,10 @@ class MainWindow(QMainWindow):
     def show_toast(self, message: str, is_error: bool = False):
         """Show toast notification."""
         toast_type = "error" if is_error else "success"
-        self.toast_manager.show(message, toast_type=toast_type, duration=5000 if is_error else 3000)
+        duration = self.settings.value("toast_duration", 3, type=int) * 1000
+        self.toast_manager.show(
+            message, toast_type=toast_type, duration=max(duration, 5000) if is_error else duration
+        )
 
     def show_warning(self, message: str):
         """Show warning toast notification."""
@@ -249,12 +244,14 @@ class MainWindow(QMainWindow):
             self.show_toast("File not found", is_error=True)
             return
 
-        dialog = QTextEdit()
-        dialog.setReadOnly(True)
+        dialog = QDialog(self)
         dialog.setMinimumSize(600, 400)
         dialog.setWindowTitle(f"Hosts File Content ({len(comments)} comments)")
-        dialog.setPlainText(content)
-        dialog.show()
+        text = QTextEdit()
+        text.setReadOnly(True)
+        text.setPlainText(content)
+        QVBoxLayout(dialog).addWidget(text)
+        dialog.exec()
 
     def on_undo(self):
         """Undo last inject operation."""
@@ -317,7 +314,7 @@ class MainWindow(QMainWindow):
 
     def on_exit(self):
         """Exit application with confirmation if queue not empty."""
-        if self.queue:
+        if self.tabs.widget(0).queue:
             reply = QMessageBox.question(
                 self,
                 "Confirm Exit",

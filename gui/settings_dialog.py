@@ -29,11 +29,6 @@ class SettingsDialog(QDialog):
         general_group = QGroupBox("General")
         general_layout = QVBoxLayout()
 
-        # Auto backup
-        self.auto_backup_check = QCheckBox("Auto backup before inject")
-        self.auto_backup_check.setToolTip("Create a backup before every inject")
-        general_layout.addWidget(self.auto_backup_check)
-
         # Max backups
         max_layout = QHBoxLayout()
         max_layout.addWidget(QLabel("Max backups:"))
@@ -98,9 +93,6 @@ class SettingsDialog(QDialog):
 
     def _load_settings(self):
         """Load settings from QSettings."""
-        self.auto_backup_check.setChecked(
-            self.settings.value("auto_backup", True, type=bool)
-        )
         self.max_backups_spin.setValue(
             self.settings.value("max_backups", 50, type=int)
         )
@@ -129,7 +121,6 @@ class SettingsDialog(QDialog):
 
     def _save_and_close(self):
         """Save settings and close dialog."""
-        self.settings.setValue("auto_backup", self.auto_backup_check.isChecked())
         self.settings.setValue("max_backups", self.max_backups_spin.value())
         self.settings.setValue("toast_duration", self.toast_duration_spin.value())
         self.settings.setValue("confirm_apply", self.confirm_apply_check.isChecked())

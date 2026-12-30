@@ -1,4 +1,5 @@
 """IP and domain validation for Host Inject GUI."""
+import ipaddress
 import re
 
 
@@ -11,71 +12,16 @@ def validate_ipv4(ip: str) -> bool:
 def validate_ipv6(ip: str) -> bool:
     """
     Validate IPv6 address.
-    Supports full, compressed, and mixed notation.
-    Handles ::1 (localhost), :: (unspecified), link-local prefixes.
+    Supports full, compressed, and mixed notation, and zone IDs (fe80::1%eth0).
     """
     ip = ip.strip()
-    if not ip:
+    if "%" in ip and not re.fullmatch(r"[^%]+%[\w.~-]+", ip):
         return False
-
-    # Handle special cases
-    if ip in ("::1", "::", "::0"):
+    try:
+        ipaddress.IPv6Address(ip)
         return True
-
-    # Handle link-local and other prefixes with zone IDs (strip zone)
-    if "%" in ip:
-        ip = ip.split("%")[0]
-
-    # Handle IPv4-mapped IPv6 (::ffff:192.168.1.1)
-    if "::ffff:" in ip.lower():
-        # Extract IPv4 part and validate it
-        parts = ip.lower().split("::ffff:")
-        if len(parts) == 2 and validate_ipv4(parts[1]):
-            return True
+    except ValueError:
         return False
-
-    # Count colons
-    colon_count = ip.count("::")
-    if colon_count > 1:
-        return False
-
-    # Expand compressed form for validation
-    if "::" in ip:
-        parts = ip.split("::")
-        if len(parts) == 2:
-            left_parts = parts[0].split(":") if parts[0] else []
-            right_parts = parts[1].split(":") if parts[1] else []
-
-            # Total parts should be 8 or less
-            if len(left_parts) + len(right_parts) > 8:
-                return False
-
-            # Fill missing parts with zeros
-            missing = 8 - len(left_parts) - len(right_parts)
-            expanded = left_parts + ["0"] * missing + right_parts
-        else:
-            return False
-    else:
-        expanded = ip.split(":")
-
-    # Must have exactly 8 parts
-    if len(expanded) != 8:
-        return False
-
-    # Validate each part
-    for part in expanded:
-        # Allow empty parts if they're part of valid compression
-        if part == "":
-            continue
-        try:
-            # Each part is 0-FFFF (0-65535)
-            val = int(part, 16)
-            if val < 0 or val > 0xFFFF:
-                return False
-        except ValueError:
-            return False
-
-    return True
 
 
 def normalize_ipv6(ip: str) -> str:
@@ -153,11 +99,9 @@ def validate_domain(domain: str) -> bool:
     if not domain or len(domain) > 253:
         return False
 
-    # Each label separated by dots
-    labels = domain.split(".")
+    # Each label separated by dots, one trailing dot allowed
+    labels = domain.removesuffix(".").split(".")
     for label in labels:
-        if not label:
-            continue  # Allow empty for leading/trailing dot
         if len(label) > 63:
             return False
         if not re.match(r"^[a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?$", label):
@@ -203,7 +147,7 @@ def validate_wildcard_domain(domain: str) -> bool:
         return False
 
     # Remove the * prefix and validate the rest
-    base_domain = domain[1:]  # Keep the dot
+    base_domain = domain[2:]
     return validate_domain(base_domain)
 
 
@@ -226,7 +170,7 @@ def is_valid_entry(entry) -> bool:
     if not isinstance(ip, str) or not isinstance(domain, str):
         return False
     return (
-        len(ip.split()) == 1 and validate_ip(ip)
+        validate_ip(ip)
         and (validate_domain(domain) or validate_wildcard_domain(domain))
     )
 
@@ -255,28 +199,58 @@ def is_subdomain(child: str, parent: str) -> bool:
     return c.endswith("." + p)
 
 
+def parent_domains(domain: str) -> list[str]:
+    """Parents of a domain, nearest first: a.b.com -> [b.com, com]."""
+    labels = domain.split(".")
+    return [".".join(labels[i:]) for i in range(1, len(labels))]
+
+
 def parse_hosts_entries(lines: list[str]) -> list[dict]:
     """
-    Parse hosts file lines into entry dicts.
+    Parse hosts file lines into entry dicts, one per domain
+    (a hosts line may map several domains to one IP).
     Each entry: {"ip": str, "domain": str, "line": str}
-    Comment and blank lines are skipped.
+    Comments (also after an entry) and blank lines are skipped.
     """
     entries = []
 
     for line in lines:
-        stripped = line.strip()
-        if not stripped or stripped.startswith("#"):
-            continue
-        parts = stripped.split()
-        if len(parts) < 2:
-            continue
-        entries.append({
-            "ip": parts[0],
-            "domain": parts[1],
-            "line": line,
-        })
+        parts = line.split("#", 1)[0].split()
+        for domain in parts[1:]:
+            entries.append({"ip": parts[0], "domain": domain, "line": line})
 
     return entries
+
+
+def find_queue_conflicts(queue: list[dict], existing: list[dict]) -> list[dict]:
+    """
+    check_conflicts() for a whole queue; each conflict gets its queue "row".
+    Existing entries are indexed, so large hosts files stay fast. For the same
+    reason only one "shared_ip" info is reported per queue entry.
+    """
+    by_domain: dict[str, list[dict]] = {}
+    by_parent: dict[str, list[dict]] = {}
+    by_ip: dict[str, dict] = {}
+    for ex in existing:
+        domain = normalize_domain(ex["domain"])
+        by_domain.setdefault(domain, []).append(ex)
+        by_ip.setdefault(normalize_ip_for_compare(ex["ip"]), ex)
+        for parent in parent_domains(domain):
+            by_parent.setdefault(parent, []).append(ex)
+
+    conflicts = []
+    for row, entry in enumerate(queue):
+        if entry.get("comment"):
+            continue
+        domain = normalize_domain(entry.get("domain") or "")
+        candidates = by_domain.get(domain, []) + by_parent.get(domain, [])
+        same_ip = by_ip.get(normalize_ip_for_compare(entry.get("ip") or ""))
+        if same_ip and same_ip not in candidates:
+            candidates.append(same_ip)
+        for conflict in check_conflicts(entry, candidates):
+            conflict["row"] = row
+            conflicts.append(conflict)
+    return conflicts
 
 
 def check_conflicts(new_entry: dict, existing: list[dict]) -> list[dict]:

@@ -18,7 +18,7 @@ def create_backup(before_undo: bool = False) -> Path | None:
         timestamp = datetime.now().strftime("%Y%m%d-%H%M%S")
         backup_path = BACKUP_DIR / f"hosts.{timestamp}{'.undo' if before_undo else ''}.bak"
         shutil.copy2(HOSTS_FILE, backup_path)
-        rotate_backups()
+        rotate_backups(100)  # hard cap; the GUI trims to the "Max backups" setting
         return backup_path
     except Exception:
         return None

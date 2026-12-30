@@ -465,7 +465,7 @@ class ImportExportPanel(QWidget):
 
                 ip = row[0].strip()
                 domain = row[1].strip()
-                tag = row[2].strip() if len(row) > 2 else None
+                tag = " ".join(row[2].split()) if len(row) > 2 else None
 
                 if not validate_ip(ip):
                     self.parse_errors.append(f"Row {row_num + 1}: invalid IP '{ip}'")

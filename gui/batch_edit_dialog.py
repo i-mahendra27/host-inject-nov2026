@@ -2,9 +2,11 @@
 from PyQt6.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QGridLayout,
     QLabel, QLineEdit, QCheckBox, QPushButton,
-    QGroupBox, QTextEdit
+    QGroupBox, QTextEdit, QMessageBox
 )
 from PyQt6.QtCore import Qt
+
+from core.validator import is_valid_entry
 
 
 class BatchEditDialog(QDialog):
@@ -13,7 +15,6 @@ class BatchEditDialog(QDialog):
     def __init__(self, parent, entries: list[dict]):
         super().__init__(parent)
         self.entries = entries
-        self.original_entries = [e.copy() for e in entries]
         self.setWindowTitle(f"Edit {len(entries)} Entries")
         self.setMinimumWidth(500)
         self._setup_ui()
@@ -93,48 +94,47 @@ class BatchEditDialog(QDialog):
         # Initial preview
         self._update_preview()
 
+    def _edited(self, entry: dict) -> dict:
+        """Copy of an entry with the current inputs applied."""
+        new_entry = entry.copy()
+        if entry.get("comment"):
+            return new_entry
+
+        ip_prefix = self.ip_prefix_input.text().strip()
+        if ip_prefix:
+            new_entry["ip"] = ip_prefix
+
+        domain_suffix = self.domain_suffix_input.text().strip()
+        if domain_suffix and not new_entry["domain"].endswith(domain_suffix):
+            new_entry["domain"] += domain_suffix
+
+        tag = self.tag_input.text().strip()
+        if tag:
+            new_entry["tag"] = tag
+            new_entry["command"] = True
+
+        state = self.enable_command_cb.checkState()
+        if state == Qt.CheckState.Checked:
+            new_entry["command"] = True
+            new_entry["tag"] = new_entry.get("tag") or "Batch"
+        elif state == Qt.CheckState.Unchecked:
+            new_entry["command"] = False
+            new_entry["tag"] = None
+
+        # An override was confirmed for the old mapping only
+        if (new_entry["ip"], new_entry["domain"]) != (entry["ip"], entry["domain"]):
+            new_entry.pop("override", None)
+        return new_entry
+
     def _update_preview(self):
         """Update preview text with current changes."""
         lines = []
-        for i, entry in enumerate(self.entries):
-            if entry.get("comment"):
+        for i, orig in enumerate(self.entries):
+            if orig.get("comment"):
                 lines.append(f"#{i + 1}: (comment - not editable)")
                 continue
 
-            orig = self.original_entries[i].copy()
-            new_entry = entry.copy()
-
-            # Apply IP prefix
-            ip_prefix = self.ip_prefix_input.text().strip()
-            if ip_prefix:
-                new_entry["ip"] = ip_prefix
-
-            # Apply domain suffix
-            domain_suffix = self.domain_suffix_input.text().strip()
-            if domain_suffix and not new_entry["domain"].endswith(domain_suffix):
-                new_entry["domain"] = new_entry["domain"] + domain_suffix
-
-            # Apply tag
-            tag = self.tag_input.text().strip()
-            if tag:
-                new_entry["tag"] = tag
-                new_entry["command"] = True
-            elif tag == "" and self.tag_input.hasAcceptableInput():
-                # Tag cleared
-                new_entry["tag"] = None
-                new_entry["command"] = False
-
-            # Apply command checkbox
-            state = self.enable_command_cb.checkState()
-            if state == Qt.CheckState.Checked:
-                new_entry["command"] = True
-                if not new_entry.get("tag"):
-                    new_entry["tag"] = "Batch"
-            elif state == Qt.CheckState.Unchecked:
-                new_entry["command"] = False
-                new_entry["tag"] = None
-
-            # Show change
+            new_entry = self._edited(orig)
             changed = []
             if orig["ip"] != new_entry["ip"]:
                 changed.append(f"IP: {orig['ip']} → {new_entry['ip']}")
@@ -153,37 +153,17 @@ class BatchEditDialog(QDialog):
         self.preview_text.setPlainText("\n".join(lines) or "(No changes)")
 
     def _on_apply(self):
-        """Apply changes and accept dialog."""
-        # Update entries with final values
-        for i, entry in enumerate(self.entries):
-            if entry.get("comment"):
-                continue
+        """Validate, apply changes and accept dialog."""
+        updated = [self._edited(entry) for entry in self.entries]
+        for entry in updated:
+            if not is_valid_entry(entry):
+                QMessageBox.warning(
+                    self, "Invalid Entry",
+                    f"Invalid IP or domain: {entry['ip']} {entry['domain']}"
+                )
+                return
 
-            ip_prefix = self.ip_prefix_input.text().strip()
-            if ip_prefix:
-                entry["ip"] = ip_prefix
-
-            domain_suffix = self.domain_suffix_input.text().strip()
-            if domain_suffix and not entry["domain"].endswith(domain_suffix):
-                entry["domain"] = entry["domain"] + domain_suffix
-
-            tag = self.tag_input.text().strip()
-            if tag:
-                entry["tag"] = tag
-                entry["command"] = True
-            elif self.tag_input.text() == "":
-                entry["tag"] = None
-                entry["command"] = False
-
-            state = self.enable_command_cb.checkState()
-            if state == Qt.CheckState.Checked:
-                entry["command"] = True
-                if not entry.get("tag"):
-                    entry["tag"] = "Batch"
-            elif state == Qt.CheckState.Unchecked:
-                entry["command"] = False
-                entry["tag"] = None
-
+        self.entries = updated
         self.accept()
 
     def get_updated_entries(self) -> list[dict]:

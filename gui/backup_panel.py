@@ -142,7 +142,7 @@ class BackupPanel(QWidget):
         backup_path = create_backup()
         if backup_path:
             append_entry(action="backup", tag=None, entries=[], status="success", backup_path=str(backup_path))
-            self.refresh_table()
+            self.main_window._refresh_backup_state()
             self.main_window.show_toast(f"Backup created: {backup_path.name}")
         else:
             self.main_window.show_toast("Backup failed!", is_error=True)

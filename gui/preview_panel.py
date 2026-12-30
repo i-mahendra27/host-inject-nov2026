@@ -7,7 +7,7 @@ from PyQt6.QtGui import QTextCharFormat, QColor, QTextCursor, QSyntaxHighlighter
 from PyQt6.QtCore import Qt, QRegularExpression
 
 from core.hosts_writer import format_entries, check_duplicates, read_hosts, parse_comments
-from core.validator import check_conflicts, parse_hosts_entries
+from core.validator import find_queue_conflicts, parse_hosts_entries
 from utils.paths import HOSTS_FILE
 
 
@@ -131,6 +131,8 @@ class PreviewPanel(QWidget):
         """Generate preview text from queue."""
         if not self.queue:
             self.preview_text.setPlainText("(Queue is empty)")
+            self.conflicts = []
+            self.warning_label.setVisible(False)
             self.apply_btn.setEnabled(True)
             return
 
@@ -142,15 +144,8 @@ class PreviewPanel(QWidget):
         new_content = format_entries(self.queue)
 
         # Detect conflicts per queue entry
-        self.conflicts = []
-        conflicts_by_row: dict[int, list[dict]] = {}
-        for row, entry in enumerate(self.queue):
-            if entry.get("comment"):
-                continue
-            for conflict in check_conflicts(entry, existing_entries):
-                conflict["row"] = row
-                self.conflicts.append(conflict)
-                conflicts_by_row.setdefault(row, []).append(conflict)
+        self.conflicts = find_queue_conflicts(self.queue, existing_entries)
+        conflict_rows = {c["row"] for c in self.conflicts}
 
         # Build preview with + prefix for new entries
         preview_lines = []
@@ -190,7 +185,7 @@ class PreviewPanel(QWidget):
             line_index = len(preview_lines)
             preview_lines.append(f"+ {ip}\t{domain}")
 
-            if row in conflicts_by_row:
+            if row in conflict_rows:
                 conflict_lines.add(line_index)
 
         preview_text = "\n".join(preview_lines)
@@ -246,6 +241,15 @@ class PreviewPanel(QWidget):
                 "Resolve the conflicts or confirm override before applying."
             )
             return
+
+        if self.main_window.settings.value("confirm_apply", True, type=bool):
+            reply = QMessageBox.question(
+                self, "Confirm Apply",
+                f"Apply {len(self.queue)} entries to the hosts file?",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No
+            )
+            if reply != QMessageBox.StandardButton.Yes:
+                return
 
         self.main_window.show_loading("Processing inject...")
 

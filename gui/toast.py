@@ -40,6 +40,9 @@ class ToastWidget(QWidget):
             "info": self.ICON_INFO,
         }.get(toast_type, self.ICON_INFO)
 
+        # Without this a QWidget subclass ignores its stylesheet background
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
+
         # Set stylesheet
         self.setStyleSheet(f"""
             QWidget {{
@@ -124,10 +127,14 @@ class ToastManager:
 
     def show(self, message: str, toast_type: str = "info", duration: int = 4000):
         """Show a toast notification."""
+        for old in self.toasts:
+            if old.toast_type == "info":
+                old.close()  # "Processing..." ends when the result arrives
+
         toast = ToastWidget(message, toast_type, duration, self.parent)
 
         # Position at bottom-right of parent
-        parent_rect = self.parent.geometry()
+        parent_rect = self.parent.rect()  # toast coordinates are relative to the parent
         x = parent_rect.right() - toast.width() - 20
         y = parent_rect.bottom() - toast.height() - 20
 

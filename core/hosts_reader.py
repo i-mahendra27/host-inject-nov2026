@@ -9,7 +9,7 @@ def get_current_hosts() -> tuple[str, list[dict]]:
     comment dicts: {"text": str, "line": str, "number": int}
     """
     try:
-        with open(HOSTS_FILE, 'r', encoding='utf-8', errors='ignore') as f:
+        with open(HOSTS_FILE, 'r', encoding='utf-8-sig', errors='ignore') as f:
             content = f.read()
     except Exception as e:
         return f"Error reading hosts file: {e}", []
