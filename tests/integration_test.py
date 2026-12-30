@@ -593,10 +593,10 @@ def test_16_2_profile_flow():
 
     # --- Entry validation used when loading a profile into the queue ---
     ok = {"ip": "10.0.0.1", "domain": "a.local", "tag": None}
-    for good in (ok, {**ok, "ip": "::1"}, {**ok, "domain": "*.a.local", "wildcard": True},
+    for good in (ok, {**ok, "ip": "::1"},
                  {"type": "comment", "comment": "note", "ip": "", "domain": ""}):
         assert is_valid_entry(good), good
-    for bad in ("text", {}, {**ok, "ip": "999.1.1.1"}, {**ok, "ip": 5}, {**ok, "domain": "a b"},
+    for bad in ("text", {}, {**ok, "ip": "999.1.1.1"}, {**ok, "ip": 5}, {**ok, "domain": "a b"}, {**ok, "domain": "*.a.local"},
                 {**ok, "tag": "x\n1.2.3.4 evil.com"}, {**ok, "ip": "::1%\n1.2.3.4 evil.com"},
                 {"comment": "x\n1.2.3.4 evil.com"}):
         assert not is_valid_entry(bad), bad

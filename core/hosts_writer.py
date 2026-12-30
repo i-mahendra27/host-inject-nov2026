@@ -299,7 +299,6 @@ def format_entries(queue: list[dict[str, Any]]) -> str:
     Entries with same tag grouped under one comment block.
     Standalone comment entries (entry["comment"]) are written as own
     comment block and never merged into a tag group.
-    Preserves wildcard format in output.
     """
     lines = []
     current_tag = None
@@ -318,7 +317,6 @@ def format_entries(queue: list[dict[str, Any]]) -> str:
         tag = entry.get("tag") or ""
         ip = entry.get("ip", "").strip()
         domain = entry.get("domain", "").strip()
-        wildcard = entry.get("wildcard", False)
 
         if tag and tag != current_tag:
             # New tag block
@@ -332,7 +330,6 @@ def format_entries(queue: list[dict[str, Any]]) -> str:
                 lines.append("\n")
             current_tag = None
 
-        # Preserve wildcard prefix in output
         lines.append(f"{ip}\t{domain}\n")
 
     return "".join(lines)
@@ -343,7 +340,6 @@ def check_duplicates(existing_lines: list[str], new_lines: str) -> list[dict[str
     Check for duplicate entries between existing hosts and new lines.
     Handles both IPv4 and IPv6 entries.
     Normalizes IPv6 for duplicate detection.
-    Normalizes wildcard domain patterns for comparison.
     Returns list of duplicate info dicts.
     """
     duplicates = []
@@ -357,20 +353,7 @@ def check_duplicates(existing_lines: list[str], new_lines: str) -> list[dict[str
         else:
             norm_ip = ip_lower
 
-        # Normalize domain for comparison (handle wildcard)
-        domain_lower = domain.lower()
-        # For wildcard domains, normalize by removing * prefix for comparison
-        # but track that it's wildcard to detect exact matches
-        if domain_lower.startswith("*."):
-            norm_domain = domain_lower[2:]  # Remove *.
-        else:
-            norm_domain = domain_lower
-
-        return norm_ip, norm_domain
-
-    def get_raw_domain(domain: str) -> str:
-        """Get raw domain for duplicate message."""
-        return domain.lower()
+        return norm_ip, domain.lower()
 
     # Parse existing entries
     existing_entries = {

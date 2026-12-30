@@ -9,7 +9,7 @@ from PyQt6.QtCore import Qt
 from PyQt6.QtGui import QColor
 
 from core.validator import (
-    validate_ip, validate_domain, validate_wildcard_domain, get_ip_type,
+    validate_ip, validate_domain, get_ip_type,
     find_queue_conflicts, parse_hosts_entries
 )
 from core.hosts_writer import read_hosts
@@ -63,11 +63,8 @@ class InjectPanel(QWidget):
         domain_label = QLabel("Domain")
         self.domain_input = QLineEdit()
         self.domain_input.setPlaceholderText("example.local")
-        self.wildcard_checkbox = QCheckBox("Wildcard")
-        self.wildcard_checkbox.setToolTip("Creates entries for all subdomains")
         form_layout.addWidget(domain_label, 1, 0)
-        form_layout.addWidget(self.domain_input, 1, 1, 1, 2)
-        form_layout.addWidget(self.wildcard_checkbox, 1, 3)
+        form_layout.addWidget(self.domain_input, 1, 1, 1, 3)
 
         # Command checkbox
         self.command_checkbox = QCheckBox("Command")
@@ -86,18 +83,12 @@ class InjectPanel(QWidget):
         self.error_label.setVisible(False)
         form_layout.addWidget(self.error_label, 3, 0, 1, 4)
 
-        # Wildcard helper text
-        self.wildcard_helper = QLabel("Creates entries for all subdomains")
-        self.wildcard_helper.setStyleSheet("color: #9ca3af; font-size: 11px;")
-        self.wildcard_helper.setVisible(False)
-        form_layout.addWidget(self.wildcard_helper, 4, 1, 1, 3)
-
         # Add button
         self.add_btn = QPushButton("➕ Add to Queue")
         self.add_btn.setProperty("secondary", True)
         self.add_btn.setEnabled(False)
         self.add_btn.clicked.connect(self._on_add_to_queue)
-        form_layout.addWidget(self.add_btn, 5, 0, 1, 4)
+        form_layout.addWidget(self.add_btn, 4, 0, 1, 4)
 
         form_group.setLayout(form_layout)
         layout.addWidget(form_group)
@@ -230,7 +221,6 @@ class InjectPanel(QWidget):
         # Connect validation
         self.ip_input.textChanged.connect(self._validate_form)
         self.domain_input.textChanged.connect(self._validate_form)
-        self.wildcard_checkbox.stateChanged.connect(self._validate_form)
         self.command_checkbox.stateChanged.connect(self._validate_form)
         self.tag_input.textChanged.connect(self._validate_form)
 
@@ -246,27 +236,16 @@ class InjectPanel(QWidget):
         domain = self.domain_input.text().strip()
         command_on = self.command_checkbox.isChecked()
         tag = self.tag_input.text().strip() if command_on else ""
-        wildcard_on = self.wildcard_checkbox.isChecked()
 
         valid_ip = validate_ip(ip) if ip else False
 
-        # Validate domain - wildcard or regular
-        if domain:
-            if wildcard_on:
-                valid_domain = validate_wildcard_domain(domain)
-            else:
-                valid_domain = validate_domain(domain)
-        else:
-            valid_domain = False
+        valid_domain = validate_domain(domain)
 
         valid_tag = bool(tag) if command_on else True
 
         is_valid = valid_ip and valid_domain and valid_tag
 
         self.add_btn.setEnabled(is_valid)
-
-        # Show/hide wildcard helper
-        self.wildcard_helper.setVisible(wildcard_on and bool(domain))
 
         # Update IP type badge
         ip_type = get_ip_type(ip)
@@ -314,15 +293,11 @@ class InjectPanel(QWidget):
             self.ip_input.setPlaceholderText("127.0.0.1")
 
         # Show error
-        wildcard_on = self.wildcard_checkbox.isChecked()
         if ip and not valid_ip:
             self.error_label.setText("Invalid IP address")
             self.error_label.setVisible(True)
         elif domain and not valid_domain:
-            if wildcard_on:
-                self.error_label.setText("Invalid wildcard (must be *.example.com)")
-            else:
-                self.error_label.setText("Invalid domain (RFC 1123)")
+            self.error_label.setText("Invalid domain (RFC 1123)")
             self.error_label.setVisible(True)
         elif command_on and not tag:
             self.error_label.setText("Tag required when Command is enabled")
@@ -337,7 +312,6 @@ class InjectPanel(QWidget):
             "domain": self.domain_input.text().strip(),
             "command": self.command_checkbox.isChecked(),
             "tag": self.tag_input.text().strip() if self.command_checkbox.isChecked() else None,
-            "wildcard": self.wildcard_checkbox.isChecked(),
         }
         self.queue.append(entry)
         self._refresh_table()
@@ -350,7 +324,6 @@ class InjectPanel(QWidget):
         self.domain_input.clear()
         self.command_checkbox.setChecked(False)
         self.tag_input.clear()
-        self.wildcard_checkbox.setChecked(False)
         self.error_label.setVisible(False)
         self.add_btn.setEnabled(False)
 
@@ -387,13 +360,7 @@ class InjectPanel(QWidget):
             cmd_item.setForeground(QColor("#10b981") if entry.get("command") else QColor("#6b7280"))
             self.queue_table.setItem(i, 1, cmd_item)
             self.queue_table.setItem(i, 2, QTableWidgetItem(entry["ip"]))
-            domain_text = entry["domain"]
-            if entry.get("wildcard"):
-                domain_text = "🌐 " + domain_text
-            domain_item = QTableWidgetItem(domain_text)
-            if entry.get("wildcard"):
-                domain_item.setForeground(QColor("#f59e0b"))
-            self.queue_table.setItem(i, 3, domain_item)
+            self.queue_table.setItem(i, 3, QTableWidgetItem(entry["domain"]))
 
         # Update group title
         self.queue_tabs.setTabText(0, f"Queue ({len(self.queue)})")
@@ -532,7 +499,6 @@ class InjectPanel(QWidget):
             "domain": "",
             "command": False,
             "tag": None,
-            "wildcard": False,
         })
         self._refresh_table()
         self.main_window.show_toast("Comment added to queue")

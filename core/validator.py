@@ -128,29 +128,6 @@ def is_duplicate(entry: dict, existing_lines: list[str]) -> bool:
     return False
 
 
-def validate_wildcard_domain(domain: str) -> bool:
-    """
-    Validate wildcard domain pattern (single asterisk prefix).
-    Supports *.example.com pattern.
-    The non-wildcard part must be a valid domain.
-    """
-    domain = domain.strip()
-    if not domain:
-        return False
-
-    # Must start with *.
-    if not domain.startswith("*."):
-        return False
-
-    # Must be exactly one * prefix
-    if domain.count("*") != 1:
-        return False
-
-    # Remove the * prefix and validate the rest
-    base_domain = domain[2:]
-    return validate_domain(base_domain)
-
-
 def is_valid_entry(entry) -> bool:
     """
     Check a queue entry from an external source (e.g. a profile file).
@@ -170,8 +147,7 @@ def is_valid_entry(entry) -> bool:
     if not isinstance(ip, str) or not isinstance(domain, str):
         return False
     return (
-        validate_ip(ip)
-        and (validate_domain(domain) or validate_wildcard_domain(domain))
+        validate_ip(ip) and validate_domain(domain)
     )
 
 
