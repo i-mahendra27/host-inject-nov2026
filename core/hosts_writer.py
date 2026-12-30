@@ -97,7 +97,37 @@ def write_hosts_elevated(queue: list[dict[str, Any]]) -> tuple[bool, int]:
     Write hosts file with UAC elevation and wait for the result.
     Returns (success, error_code), error_code is one of the EXIT_* constants.
     """
-    return _run_elevated_with_file("--apply", ".json", json.dumps(queue).encode("utf-8"))
+    success, exit_code = _run_elevated_with_file(
+        "--apply", ".json", json.dumps(queue).encode("utf-8"))
+    if not success:
+        _log_failure("inject", exit_code, queue)
+    return success, exit_code
+
+
+def _log_failure(action: str, exit_code: int, queue: list[dict[str, Any]] = (),
+                 backup_path: str | None = None) -> None:
+    """Record an operation that did not succeed (the elevated process logs only success)."""
+    from core.audit_logger import append_entry
+    try:
+        append_entry(
+            action=action,
+            tag=queue[0].get("tag") if queue else None,
+            entries=_log_entries(queue),
+            # After a timeout the elevated process may still have finished
+            status="unknown" if exit_code == EXIT_TIMEOUT else "failed",
+            backup_path=backup_path,
+        )
+    except Exception:
+        pass  # the caller still reports the original error to the user
+
+
+def _log_entries(queue: list[dict[str, Any]]) -> list[dict[str, str]]:
+    """Queue entries as stored in the audit log (without comments)."""
+    return [
+        {"ip": e.get("ip", ""), "domain": e.get("domain", "")}
+        for e in queue
+        if not e.get("comment")
+    ]
 
 
 def write_hosts_from_queue(queue: list[dict[str, Any]], output_path: str) -> int:
@@ -136,16 +166,11 @@ def write_hosts_from_queue(queue: list[dict[str, Any]], output_path: str) -> int
             return EXIT_WRITE_FAILED
 
         # Log success
-        log_entries = [
-            {"ip": e.get("ip", ""), "domain": e.get("domain", "")}
-            for e in queue
-            if not e.get("comment")
-        ]
         try:
             append_entry(
                 action="inject",
                 tag=queue[0].get("tag") if queue else None,
-                entries=log_entries,
+                entries=_log_entries(queue),
                 status="success",
                 backup_path=str(backup_path)
             )
@@ -168,11 +193,16 @@ def restore_hosts_elevated(backup_path: Path | str, undo: bool = False) -> tuple
     Restore hosts file from a backup with UAC elevation and wait for the result.
     Returns (success, error_code), error_code is one of the EXIT_* constants.
     """
+    action = "undo" if undo else "restore"
     try:
         content = Path(backup_path).read_bytes()
     except OSError:
-        return False, EXIT_READ_FAILED
-    return _run_elevated_with_file("--undo" if undo else "--restore", ".txt", content)
+        success, exit_code = False, EXIT_READ_FAILED
+    else:
+        success, exit_code = _run_elevated_with_file(f"--{action}", ".txt", content)
+    if not success:
+        _log_failure(action, exit_code, backup_path=str(backup_path))
+    return success, exit_code
 
 
 def restore_hosts_from_file(file_path: str, undo: bool = False) -> int:

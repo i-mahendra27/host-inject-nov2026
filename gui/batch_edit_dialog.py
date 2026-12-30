@@ -50,11 +50,11 @@ class BatchEditDialog(QDialog):
         options_layout.addWidget(tag_label, 2, 0)
         options_layout.addWidget(self.tag_input, 2, 1)
 
-        # Command checkbox
-        self.enable_command_cb = QCheckBox("Enable Command")
-        self.enable_command_cb.setTristate(True)
-        self.enable_command_cb.setCheckState(Qt.CheckState.PartiallyChecked)
-        options_layout.addWidget(self.enable_command_cb, 3, 1)
+        # Tag on/off (partially checked = keep as is)
+        self.use_tag_cb = QCheckBox("Use tag")
+        self.use_tag_cb.setTristate(True)
+        self.use_tag_cb.setCheckState(Qt.CheckState.PartiallyChecked)
+        options_layout.addWidget(self.use_tag_cb, 3, 1)
 
         options_group.setLayout(options_layout)
         layout.addWidget(options_group)
@@ -74,7 +74,7 @@ class BatchEditDialog(QDialog):
         self.ip_prefix_input.textChanged.connect(self._update_preview)
         self.domain_suffix_input.textChanged.connect(self._update_preview)
         self.tag_input.textChanged.connect(self._update_preview)
-        self.enable_command_cb.stateChanged.connect(self._update_preview)
+        self.use_tag_cb.stateChanged.connect(self._update_preview)
 
         # Buttons
         btn_layout = QHBoxLayout()
@@ -113,7 +113,7 @@ class BatchEditDialog(QDialog):
             new_entry["tag"] = tag
             new_entry["command"] = True
 
-        state = self.enable_command_cb.checkState()
+        state = self.use_tag_cb.checkState()
         if state == Qt.CheckState.Checked:
             new_entry["command"] = True
             new_entry["tag"] = new_entry.get("tag") or "Batch"
@@ -142,8 +142,6 @@ class BatchEditDialog(QDialog):
                 changed.append(f"Domain: {orig['domain']} → {new_entry['domain']}")
             if orig.get("tag") != new_entry.get("tag"):
                 changed.append(f"Tag: {orig.get('tag') or '-'} → {new_entry.get('tag') or '-'}")
-            if orig.get("command") != new_entry.get("command"):
-                changed.append(f"Cmd: {orig.get('command')} → {new_entry.get('command')}")
 
             if changed:
                 lines.append(f"#{i + 1}: {', '.join(changed)}")

@@ -309,6 +309,8 @@
 
 ### 15.2 Domain Wildcards Support
 
+> Dihapus 2026-12-30: file hosts Windows tidak mendukung wildcard (`*.domain`).
+
 - [x] 15.2.1. Update `core/validator.py`:
   - Add `validate_wildcard_domain(domain: str) -> bool`
   - Support `*.example.com` pattern (single asterisk prefix)

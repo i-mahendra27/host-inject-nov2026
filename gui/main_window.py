@@ -4,7 +4,7 @@ import json
 
 from PyQt6.QtWidgets import (
     QApplication, QMainWindow, QTabWidget, QWidget,
-    QVBoxLayout, QHBoxLayout, QToolBar, QStatusBar,
+    QVBoxLayout, QHBoxLayout, QToolBar,
     QMessageBox, QFileDialog, QTextEdit, QLabel, QDialog
 )
 from PyQt6.QtCore import Qt, QSettings, QTimer
@@ -37,7 +37,6 @@ class MainWindow(QMainWindow):
         self._setup_toolbar()
         # Restore window state after the toolbar exists, so its state is applied
         self.restoreState(self.settings.value("windowState", b""))
-        self._setup_statusbar()
         self._setup_shortcuts()
         self._connect_signals()
 
@@ -133,43 +132,12 @@ class MainWindow(QMainWindow):
         self.shortcut_quit = QKeySequence("Ctrl+Q")
         self.action_exit.setShortcut(self.shortcut_quit)
 
-        # Ctrl+Enter - Apply (in preview tab)
-        self.shortcut_apply = QKeySequence("Ctrl+Return")
-
     def _refresh_backup_state(self):
         """Update undo button and backup table after the backups changed."""
         from core.backup_manager import has_available_backups, rotate_backups
         rotate_backups(self.settings.value("max_backups", 50, type=int))
         self.action_undo.setEnabled(has_available_backups())
         self.tabs.widget(3).refresh_table()  # Backup tab
-
-    def _setup_statusbar(self):
-        """Setup bottom status bar with green dot indicator."""
-        self.statusbar = QStatusBar()
-        self.setStatusBar(self.statusbar)
-
-        # Container widget to avoid separator
-        container = QWidget()
-        container.setStyleSheet("background: transparent; border: none;")
-        layout = QHBoxLayout(container)
-        layout.setContentsMargins(0, 0, 8, 0)
-        layout.setSpacing(0)
-
-        # Status indicator - green dot with Ready text
-        self.status_label = QLabel("● Ready")
-        self.status_label.setStyleSheet("""
-            QLabel {
-                color: #10b981;
-                font-size: 12px;
-                background: transparent;
-                border: none;
-            }
-        """)
-        layout.addWidget(self.status_label)
-        layout.addStretch()
-
-        self.statusbar.addPermanentWidget(container)
-        self.set_ready_status(True)
 
     def _connect_signals(self):
         """Refresh a panel when its tab is opened."""
@@ -209,25 +177,6 @@ class MainWindow(QMainWindow):
     def show_warning(self, message: str):
         """Show warning toast notification."""
         self.toast_manager.show(message, toast_type="warning", duration=5000)
-
-    def set_ready_status(self, ready: bool):
-        """Update status indicator - green dot with Ready/Busy text."""
-        if ready:
-            self.status_label.setText("● Ready")
-            self.status_label.setStyleSheet("""
-                QLabel {
-                    color: #10b981;
-                    font-size: 12px;
-                }
-            """)
-        else:
-            self.status_label.setText("● Busy")
-            self.status_label.setStyleSheet("""
-                QLabel {
-                    color: #f59e0b;
-                    font-size: 12px;
-                }
-            """)
 
     def show_loading(self, message: str = "Processing..."):
         """Show loading toast."""

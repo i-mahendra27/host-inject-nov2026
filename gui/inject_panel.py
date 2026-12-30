@@ -66,16 +66,15 @@ class InjectPanel(QWidget):
         form_layout.addWidget(domain_label, 1, 0)
         form_layout.addWidget(self.domain_input, 1, 1, 1, 3)
 
-        # Command checkbox
-        self.command_checkbox = QCheckBox("Command")
-        self.command_checkbox.stateChanged.connect(self._on_command_toggled)
-        tag_label = QLabel("Tag/Command")
+        # Tag checkbox
+        self.tag_checkbox = QCheckBox("Tag")
+        self.tag_checkbox.setToolTip("Write a '# tag' comment above the entry")
+        self.tag_checkbox.stateChanged.connect(self._on_tag_toggled)
         self.tag_input = QLineEdit()
         self.tag_input.setPlaceholderText("Group name...")
         self.tag_input.setEnabled(False)
-        form_layout.addWidget(self.command_checkbox, 2, 0)
-        form_layout.addWidget(tag_label, 2, 2)
-        form_layout.addWidget(self.tag_input, 2, 3)
+        form_layout.addWidget(self.tag_checkbox, 2, 0)
+        form_layout.addWidget(self.tag_input, 2, 1, 1, 3)
 
         # Error label
         self.error_label = QLabel("")
@@ -118,7 +117,7 @@ class InjectPanel(QWidget):
 
         self.queue_table = QTableWidget()
         self.queue_table.setColumnCount(4)
-        self.queue_table.setHorizontalHeaderLabels(["#", "Cmd", "IP", "Domain"])
+        self.queue_table.setHorizontalHeaderLabels(["#", "Tag", "IP", "Domain"])
         self.queue_table.setColumnWidth(0, 40)
         self.queue_table.horizontalHeader().setSectionResizeMode(3, QHeaderView.ResizeMode.Stretch)
         self.queue_table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
@@ -153,15 +152,10 @@ class InjectPanel(QWidget):
         self.batch_edit_btn.clicked.connect(self._on_batch_edit)
         batch_layout.addWidget(self.batch_edit_btn)
 
-        self.batch_toggle_btn = QPushButton("🔄 Toggle Command")
+        self.batch_toggle_btn = QPushButton("🔄 Toggle Tag")
         self.batch_toggle_btn.setProperty("secondary", True)
-        self.batch_toggle_btn.clicked.connect(self._on_batch_toggle_command)
+        self.batch_toggle_btn.clicked.connect(self._on_batch_toggle_tag)
         batch_layout.addWidget(self.batch_toggle_btn)
-
-        self.batch_delete_btn = QPushButton("🗑 Delete Selected")
-        self.batch_delete_btn.setProperty("secondary", True)
-        self.batch_delete_btn.clicked.connect(self._on_remove_selected)
-        batch_layout.addWidget(self.batch_delete_btn)
 
         batch_layout.addStretch()
         queue_layout.addWidget(self.batch_toolbar)
@@ -179,15 +173,12 @@ class InjectPanel(QWidget):
         self.clear_btn = QPushButton("🧹 Clear All")
         self.clear_btn.setProperty("secondary", True)
         self.clear_btn.clicked.connect(self._on_clear_all)
-        self.apply_btn = QPushButton("✅ Apply Whitelist")
-        self.apply_btn.clicked.connect(self._on_apply)
 
         btn_layout.addWidget(self.remove_btn)
         btn_layout.addWidget(self.add_comment_btn)
         btn_layout.addWidget(self.clear_btn)
         btn_layout.addStretch()
         btn_layout.addWidget(self.preview_btn)
-        btn_layout.addWidget(self.apply_btn)
         queue_layout.addLayout(btn_layout)
 
         self.queue_tabs.addTab(self.queue_tab, "Queue (0)")
@@ -221,10 +212,10 @@ class InjectPanel(QWidget):
         # Connect validation
         self.ip_input.textChanged.connect(self._validate_form)
         self.domain_input.textChanged.connect(self._validate_form)
-        self.command_checkbox.stateChanged.connect(self._validate_form)
+        self.tag_checkbox.stateChanged.connect(self._validate_form)
         self.tag_input.textChanged.connect(self._validate_form)
 
-    def _on_command_toggled(self, checked: bool):
+    def _on_tag_toggled(self, checked: bool):
         """Toggle tag input enabled state."""
         self.tag_input.setEnabled(checked)
         if not checked:
@@ -234,14 +225,14 @@ class InjectPanel(QWidget):
         """Validate input fields in real-time."""
         ip = self.ip_input.text().strip()
         domain = self.domain_input.text().strip()
-        command_on = self.command_checkbox.isChecked()
-        tag = self.tag_input.text().strip() if command_on else ""
+        tag_on = self.tag_checkbox.isChecked()
+        tag = self.tag_input.text().strip() if tag_on else ""
 
         valid_ip = validate_ip(ip) if ip else False
 
         valid_domain = validate_domain(domain)
 
-        valid_tag = bool(tag) if command_on else True
+        valid_tag = bool(tag) if tag_on else True
 
         is_valid = valid_ip and valid_domain and valid_tag
 
@@ -299,8 +290,8 @@ class InjectPanel(QWidget):
         elif domain and not valid_domain:
             self.error_label.setText("Invalid domain (RFC 1123)")
             self.error_label.setVisible(True)
-        elif command_on and not tag:
-            self.error_label.setText("Tag required when Command is enabled")
+        elif tag_on and not tag:
+            self.error_label.setText("Tag name is required")
             self.error_label.setVisible(True)
         else:
             self.error_label.setVisible(False)
@@ -310,8 +301,8 @@ class InjectPanel(QWidget):
         entry = {
             "ip": self.ip_input.text().strip(),
             "domain": self.domain_input.text().strip(),
-            "command": self.command_checkbox.isChecked(),
-            "tag": self.tag_input.text().strip() if self.command_checkbox.isChecked() else None,
+            "command": self.tag_checkbox.isChecked(),
+            "tag": self.tag_input.text().strip() if self.tag_checkbox.isChecked() else None,
         }
         self.queue.append(entry)
         self._refresh_table()
@@ -322,7 +313,7 @@ class InjectPanel(QWidget):
         """Clear input fields."""
         self.ip_input.setText("127.0.0.1")
         self.domain_input.clear()
-        self.command_checkbox.setChecked(False)
+        self.tag_checkbox.setChecked(False)
         self.tag_input.clear()
         self.error_label.setVisible(False)
         self.add_btn.setEnabled(False)
@@ -347,18 +338,18 @@ class InjectPanel(QWidget):
 
             if entry.get("comment"):
                 # Standalone comment row: no IP, lighter text
-                cmd_item = QTableWidgetItem("—")
-                cmd_item.setForeground(QColor("#6b7280"))
-                self.queue_table.setItem(i, 1, cmd_item)
+                tag_item = QTableWidgetItem("—")
+                tag_item.setForeground(QColor("#6b7280"))
+                self.queue_table.setItem(i, 1, tag_item)
                 self.queue_table.setItem(i, 2, QTableWidgetItem(""))
                 comment_item = QTableWidgetItem(f"# {entry['comment']}")
                 comment_item.setForeground(QColor("#9ca3af"))
                 self.queue_table.setItem(i, 3, comment_item)
                 continue
 
-            cmd_item = QTableWidgetItem("✓" if entry.get("command") else "—")
-            cmd_item.setForeground(QColor("#10b981") if entry.get("command") else QColor("#6b7280"))
-            self.queue_table.setItem(i, 1, cmd_item)
+            tag_item = QTableWidgetItem(entry.get("tag") or "—")
+            tag_item.setForeground(QColor("#10b981") if entry.get("tag") else QColor("#6b7280"))
+            self.queue_table.setItem(i, 1, tag_item)
             self.queue_table.setItem(i, 2, QTableWidgetItem(entry["ip"]))
             self.queue_table.setItem(i, 3, QTableWidgetItem(entry["domain"]))
 
@@ -470,18 +461,15 @@ class InjectPanel(QWidget):
             self._refresh_table()
             self.main_window.show_toast(f"Updated {len(updated)} entries")
 
-    def _on_batch_toggle_command(self):
-        """Toggle command flag on selected entries."""
+    def _on_batch_toggle_tag(self):
+        """Toggle the tag on selected entries."""
         selected_rows = sorted(set(item.row() for item in self.queue_table.selectedItems()))
         if not selected_rows:
             return
         for row in selected_rows:
             entry = self.queue[row]
-            entry["command"] = not entry.get("command", False)
-            if entry["command"] and not entry.get("tag"):
-                entry["tag"] = "Batch"
-            elif not entry["command"]:
-                entry["tag"] = None
+            entry["tag"] = None if entry.get("tag") else "Batch"
+            entry["command"] = bool(entry["tag"])
         self._refresh_table()
         self.main_window.show_toast(f"Toggled {len(selected_rows)} entries")
 
@@ -531,13 +519,6 @@ class InjectPanel(QWidget):
 
     def _on_preview(self):
         """Switch to preview with queue data."""
-        if not self.queue:
-            QMessageBox.warning(self, "Warning", "Queue is empty!")
-            return
-        self.main_window.switch_to_preview()
-
-    def _on_apply(self):
-        """Apply whitelist entries."""
         if not self.queue:
             QMessageBox.warning(self, "Warning", "Queue is empty!")
             return

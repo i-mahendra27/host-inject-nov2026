@@ -34,7 +34,7 @@ class HistoryPanel(QWidget):
 
         # Status filter
         self.status_filter = QComboBox()
-        self.status_filter.addItems(["All Status", "success", "failed"])
+        self.status_filter.addItems(["All Status", "success", "failed", "unknown"])
         self.status_filter.currentTextChanged.connect(self._on_filter_changed)
         filter_layout.addWidget(self.status_filter)
 
@@ -57,6 +57,7 @@ class HistoryPanel(QWidget):
         self.table.setColumnCount(6)
         self.table.setHorizontalHeaderLabels(["#", "Time", "Action", "Tag", "Status", "Lines"])
         self.table.setColumnWidth(0, 40)
+        self.table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
         self.table.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
         self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
         self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
@@ -67,10 +68,14 @@ class HistoryPanel(QWidget):
         self.export_csv_btn = QPushButton("📤 Export CSV")
         self.export_csv_btn.setProperty("secondary", True)
         self.export_csv_btn.clicked.connect(self._on_export_csv)
+        self.export_json_btn = QPushButton("📋 Export JSON")
+        self.export_json_btn.setProperty("secondary", True)
+        self.export_json_btn.clicked.connect(self._on_export_json)
         self.clear_btn = QPushButton("🗑 Clear All")
         self.clear_btn.setProperty("secondary", True)
         self.clear_btn.clicked.connect(self._on_clear_all)
         btn_layout.addWidget(self.export_csv_btn)
+        btn_layout.addWidget(self.export_json_btn)
         btn_layout.addStretch()
         btn_layout.addWidget(self.clear_btn)
         log_layout.addLayout(btn_layout)
@@ -141,7 +146,7 @@ class HistoryPanel(QWidget):
     def _on_export_csv(self):
         """Export log to CSV."""
         path, _ = QFileDialog.getSaveFileName(
-            self, "Export Audit Log", "", "CSV Files (*.csv)"
+            self, "Export Audit Log", "audit_log.csv", "CSV Files (*.csv)"
         )
         if not path:
             return
@@ -160,6 +165,23 @@ class HistoryPanel(QWidget):
                         "status": entry.get("status", ""),
                         "entries": str(entry.get("entries", [])),
                     })
+            self.main_window.show_toast(f"Log exported to {path}")
+        except Exception as e:
+            self.main_window.show_toast(f"Export failed: {e}", is_error=True)
+
+    def _on_export_json(self):
+        """Export audit log to JSON."""
+        path, _ = QFileDialog.getSaveFileName(
+            self, "Export Audit Log", "audit_log.json", "JSON Files (*.json)"
+        )
+        if not path:
+            return
+
+        import json
+        entries = load_log()
+        try:
+            with open(path, 'w', encoding='utf-8') as f:
+                json.dump(entries, f, indent=2, ensure_ascii=False)
             self.main_window.show_toast(f"Log exported to {path}")
         except Exception as e:
             self.main_window.show_toast(f"Export failed: {e}", is_error=True)

@@ -117,6 +117,8 @@ class PreviewPanel(QWidget):
         btn_layout.addStretch()
 
         self.apply_btn = QPushButton("✅ Apply Changes")
+        self.apply_btn.setShortcut("Ctrl+Return")
+        self.apply_btn.setToolTip("Write the entries to the hosts file [Ctrl+Enter]")
         self.apply_btn.clicked.connect(self._on_apply_changes)
         btn_layout.addWidget(self.apply_btn)
 

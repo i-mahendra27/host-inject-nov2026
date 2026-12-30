@@ -944,7 +944,7 @@ def test_gui_behaviour():
     inject, preview, history = (window.tabs.widget(i) for i in range(3))
 
     # Add button follows the tag field in any typing order
-    inject.command_checkbox.setChecked(True)
+    inject.tag_checkbox.setChecked(True)
     inject.domain_input.setText("x.local")
     assert not inject.add_btn.isEnabled(), "tag is still empty"
     inject.tag_input.setText("T")
@@ -1005,6 +1005,28 @@ def test_gui_behaviour():
         window.on_exit()
         preview._on_apply_changes()
     assert question.call_count == 2 and not write.called and window.isVisible()
+
+    # Ctrl+Enter applies from the Preview tab, also with the text box focused
+    from PyQt6.QtCore import Qt
+    from PyQt6.QtTest import QTest
+    window.activateWindow()
+    preview.preview_text.setFocus()
+    app.processEvents()
+    with mock.patch.object(QMessageBox, "question",
+                           return_value=QMessageBox.StandardButton.No) as question:
+        QTest.keyClick(preview.preview_text, Qt.Key.Key_Return, Qt.KeyboardModifier.ControlModifier)
+        QTest.qWait(200)  # Qt animates the button before it clicks
+        assert question.call_count == 1
+        window.tabs.setCurrentIndex(0)
+        QTest.keyClick(inject, Qt.Key.Key_Return, Qt.KeyboardModifier.ControlModifier)
+        QTest.qWait(200)
+        assert question.call_count == 1, "only on the Preview tab"
+
+    # Audit log export
+    export = _tmp / "log.export.json"
+    with mock.patch("gui.history_panel.QFileDialog.getSaveFileName", return_value=(str(export), "")):
+        history._on_export_json()
+    assert json.loads(export.read_text(encoding="utf-8")) == load_log()
     window.close()
 
     print("✓ GUI behaviour verified")
@@ -1045,6 +1067,8 @@ def test_9_elevated_result():
         "win32com.shell": shell_pkg,
     }
 
+    log_start = len(load_log())
+
     def tmp_of(call):
         return call["lpParameters"].rsplit('"', 2)[1]
 
@@ -1069,6 +1093,12 @@ def test_9_elevated_result():
 
         state["cancel"] = True
         assert hw.write_hosts_elevated([]) == (False, hw.EXIT_UAC_CANCELLED)
+
+        # Everything that did not succeed is in the audit log
+        assert hw.restore_hosts_elevated(_tmp / "missing.bak") == (False, hw.EXIT_READ_FAILED)
+        logged = [(e["action"], e["status"]) for e in load_log()[log_start:]]
+        assert logged == [("inject", "failed")] * 3 + [
+            ("undo", "unknown"), ("inject", "failed"), ("restore", "failed")], logged
 
     print("✓ Elevated result reported correctly")
     return True

@@ -8,7 +8,6 @@ from PyQt6.QtCore import QThread, pyqtSignal
 from PyQt6.QtGui import QColor
 
 from core.validator import is_valid_entry, validate_ip, validate_domain
-from core.audit_logger import load_log
 from core.url_importer import (
     UrlImportError, fetch_hosts_from_url, is_http_url, validate_url
 )
@@ -47,7 +46,7 @@ class UrlFetchWorker(QThread):
 
 
 class ImportExportPanel(QWidget):
-    """Panel for importing CSV and exporting audit log."""
+    """Panel for importing entries (URL, CSV) and managing profiles."""
 
     def __init__(self, main_window):
         super().__init__()
@@ -68,7 +67,7 @@ class ImportExportPanel(QWidget):
         self.url_input.setPlaceholderText(
             "https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts"
         )
-        self.fetch_url_btn = QPushButton("🌐 Fetch & Preview")
+        self.fetch_url_btn = QPushButton("🌐 Fetch && Preview")
         self.fetch_url_btn.clicked.connect(self._on_fetch_url)
         url_input_layout.addWidget(self.url_input, 1)
         url_input_layout.addWidget(self.fetch_url_btn)
@@ -150,24 +149,6 @@ class ImportExportPanel(QWidget):
 
         import_group.setLayout(import_layout)
         layout.addWidget(import_group)
-
-        # Export group
-        export_group = QGroupBox("📤 Export Audit Log")
-        export_layout = QVBoxLayout()
-
-        export_btn_layout = QHBoxLayout()
-        self.export_csv_btn = QPushButton("📊 Export CSV")
-        self.export_csv_btn.setProperty("secondary", True)
-        self.export_csv_btn.clicked.connect(self._on_export_csv)
-        self.export_json_btn = QPushButton("📋 Export JSON")
-        self.export_json_btn.setProperty("secondary", True)
-        self.export_json_btn.clicked.connect(self._on_export_json)
-        export_btn_layout.addWidget(self.export_csv_btn)
-        export_btn_layout.addWidget(self.export_json_btn)
-        export_layout.addLayout(export_btn_layout)
-
-        export_group.setLayout(export_layout)
-        layout.addWidget(export_group)
 
         # Profiles group
         profiles_group = QGroupBox("💾 Profiles")
@@ -534,45 +515,3 @@ class ImportExportPanel(QWidget):
         self.main_window.tabs.setCurrentIndex(0)  # Switch to inject tab
 
         self.main_window.show_toast(f"{count} entries imported to queue")
-
-    def _on_export_csv(self):
-        """Export audit log to CSV."""
-        path, _ = QFileDialog.getSaveFileName(
-            self, "Export Audit Log", "audit_log.csv", "CSV Files (*.csv)"
-        )
-        if not path:
-            return
-
-        entries = load_log()
-        try:
-            with open(path, 'w', newline='', encoding='utf-8') as f:
-                writer = csv.DictWriter(f, fieldnames=["timestamp", "action", "tag", "status", "entries"])
-                writer.writeheader()
-                for entry in entries:
-                    writer.writerow({
-                        "timestamp": entry.get("timestamp", ""),
-                        "action": entry.get("action", ""),
-                        "tag": entry.get("tag") or "",
-                        "status": entry.get("status", ""),
-                        "entries": str(entry.get("entries", [])),
-                    })
-            self.main_window.show_toast(f"Log exported to {path}")
-        except Exception as e:
-            self.main_window.show_toast(f"Export failed: {e}", is_error=True)
-
-    def _on_export_json(self):
-        """Export audit log to JSON."""
-        path, _ = QFileDialog.getSaveFileName(
-            self, "Export Audit Log", "audit_log.json", "JSON Files (*.json)"
-        )
-        if not path:
-            return
-
-        import json
-        entries = load_log()
-        try:
-            with open(path, 'w', encoding='utf-8') as f:
-                json.dump(entries, f, indent=2, ensure_ascii=False)
-            self.main_window.show_toast(f"Log exported to {path}")
-        except Exception as e:
-            self.main_window.show_toast(f"Export failed: {e}", is_error=True)
