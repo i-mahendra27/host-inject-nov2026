@@ -1,19 +1,20 @@
 """Inject panel - form input and queue management."""
 from PyQt6.QtWidgets import (
-    QWidget, QVBoxLayout, QHBoxLayout, QGridLayout,
-    QGroupBox, QLineEdit, QCheckBox, QPushButton,
-    QTableWidget, QTableWidgetItem, QHeaderView, QMessageBox, QLabel,
-    QInputDialog, QTabWidget
+    QWidget, QFrame, QVBoxLayout, QHBoxLayout, QGridLayout,
+    QLineEdit, QPushButton, QTableWidget, QTableWidgetItem,
+    QHeaderView, QMessageBox, QLabel, QInputDialog
 )
 from PyQt6.QtCore import Qt
-from PyQt6.QtGui import QColor
+from PyQt6.QtGui import QColor, QIcon
 
 from core.validator import (
     validate_ip, validate_domain, get_ip_type,
     find_queue_conflicts, parse_hosts_entries
 )
 from core.hosts_writer import read_hosts
+from gui.icons import pixmap, set_icon
 from gui.styles import theme_color
+from gui.tables import mono_item, style_table
 
 
 class InjectPanel(QWidget):
@@ -25,281 +26,167 @@ class InjectPanel(QWidget):
         self.queue: list[dict] = []
         self.conflicts: list[dict] = []
         self._setup_ui()
-        self._show_empty_state()
+        self._refresh_table()
 
     def _setup_ui(self):
         layout = QVBoxLayout(self)
+        layout.setSpacing(16)
 
-        # Input form group
-        form_group = QGroupBox("Add Whitelist")
-        form_layout = QGridLayout()
+        # Input form: one row
+        form = QFrame()
+        form.setObjectName("card")
+        form_layout = QGridLayout(form)
+        form_layout.setContentsMargins(16, 12, 16, 16)
+        form_layout.setHorizontalSpacing(12)
+        form_layout.setVerticalSpacing(6)
 
-        # IP Address
-        ip_label = QLabel("IP Address")
-        self.ip_input = QLineEdit()
-        self.ip_input.setPlaceholderText("127.0.0.1")
-        self.ip_input.setText("127.0.0.1")
-
-        # IP type badge
-        self.ip_badge = QLabel("IPv4")
-        self.ip_badge.setStyleSheet("""
-            QLabel {
-                background-color: #3b82f6;
-                color: white;
-                padding: 2px 8px;
-                border-radius: 4px;
-                font-size: 11px;
-                font-weight: bold;
-            }
-        """)
-
-        ip_layout = QHBoxLayout()
-        ip_layout.addWidget(self.ip_input)
-        ip_layout.addWidget(self.ip_badge)
-
-        form_layout.addWidget(ip_label, 0, 0)
-        form_layout.addLayout(ip_layout, 0, 1, 1, 3)
-
-        # Domain
+        self.ip_label = QLabel()
+        self.ip_input = QLineEdit("127.0.0.1")
+        self.ip_input.setObjectName("mono")
+        self.ip_input.setPlaceholderText("127.0.0.1 or ::1")
         domain_label = QLabel("Domain")
         self.domain_input = QLineEdit()
+        self.domain_input.setObjectName("mono")
         self.domain_input.setPlaceholderText("example.local")
-        form_layout.addWidget(domain_label, 1, 0)
-        form_layout.addWidget(self.domain_input, 1, 1, 1, 3)
-
-        # Tag checkbox
-        self.tag_checkbox = QCheckBox("Tag")
-        self.tag_checkbox.setToolTip("Write a '# tag' comment above the entry")
-        self.tag_checkbox.stateChanged.connect(self._on_tag_toggled)
+        tag_label = QLabel("Tag (optional)")
         self.tag_input = QLineEdit()
-        self.tag_input.setPlaceholderText("Group name...")
-        self.tag_input.setEnabled(False)
-        form_layout.addWidget(self.tag_checkbox, 2, 0)
-        form_layout.addWidget(self.tag_input, 2, 1, 1, 3)
+        self.tag_input.setPlaceholderText("Group name")
+        self.tag_input.setToolTip("Written as a '# tag' comment above the entry")
 
-        # Error label
+        fields = ((self.ip_label, self.ip_input, 3), (domain_label, self.domain_input, 5),
+                  (tag_label, self.tag_input, 3))
+        for column, (label, field, stretch) in enumerate(fields):
+            label.setObjectName("fieldLabel")
+            label.setBuddy(field)
+            form_layout.addWidget(label, 0, column)
+            form_layout.addWidget(field, 1, column)
+            form_layout.setColumnStretch(column, stretch)
+            field.textChanged.connect(self._validate_form)
+            field.returnPressed.connect(self._on_return_pressed)
+
+        self.add_btn = QPushButton("Add")
+        self.add_btn.setProperty("secondary", True)
+        self.add_btn.setToolTip("Add to queue [Enter]")
+        self.add_btn.setEnabled(False)
+        self.add_btn.clicked.connect(self._on_add_to_queue)
+        set_icon(self.add_btn, "plus")
+        form_layout.addWidget(self.add_btn, 1, 3)
+
         self.error_label = QLabel("")
         self.error_label.setObjectName("errorLabel")
         self.error_label.setVisible(False)
-        form_layout.addWidget(self.error_label, 3, 0, 1, 4)
+        form_layout.addWidget(self.error_label, 2, 0, 1, 4)
+        layout.addWidget(form)
 
-        # Add button
-        self.add_btn = QPushButton("➕ Add to Queue")
-        self.add_btn.setProperty("secondary", True)
-        self.add_btn.setEnabled(False)
-        self.add_btn.clicked.connect(self._on_add_to_queue)
-        form_layout.addWidget(self.add_btn, 4, 0, 1, 4)
+        # Queue
+        queue_card = QFrame()
+        queue_card.setObjectName("card")
+        queue_layout = QVBoxLayout(queue_card)
+        queue_layout.setContentsMargins(1, 4, 1, 1)
+        queue_layout.setSpacing(0)
 
-        form_group.setLayout(form_layout)
-        layout.addWidget(form_group)
-
-        # Queue table group
-        self.queue_group = QGroupBox("Queue")
-        group_layout = QVBoxLayout(self.queue_group)
-
-        self.queue_tabs = QTabWidget()
-
-        # --- Queue tab ---
-        self.queue_tab = QWidget()
-        queue_layout = QVBoxLayout(self.queue_tab)
-
-        # Empty state widget
-        self.empty_state = QLabel()
+        self.empty_state = QLabel("Queue is empty\n\nAdd an entry above, or use Import/Export to load a list")
         self.empty_state.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.empty_state.setObjectName("muted")
-        self.empty_state.setVisible(False)
-        queue_layout.addWidget(self.empty_state)
+        queue_layout.addWidget(self.empty_state, 1)
 
         self.queue_table = QTableWidget()
         self.queue_table.setColumnCount(4)
-        self.queue_table.setHorizontalHeaderLabels(["#", "Tag", "IP", "Domain"])
-        self.queue_table.verticalHeader().setVisible(False)
-        self.queue_table.setColumnWidth(0, 48)
-        self.queue_table.horizontalHeader().setSectionResizeMode(3, QHeaderView.ResizeMode.Stretch)
+        self.queue_table.setHorizontalHeaderLabels(["Tag", "IP address", "Domain", "Status"])
+        self.queue_table.setColumnWidth(0, 130)
+        self.queue_table.setColumnWidth(1, 140)
+        self.queue_table.setColumnWidth(3, 200)
+        self.queue_table.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
         self.queue_table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
         self.queue_table.setSelectionMode(QTableWidget.SelectionMode.MultiSelection)
-        self.queue_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.queue_table.itemSelectionChanged.connect(self._on_selection_changed)
-        queue_layout.addWidget(self.queue_table)
+        style_table(self.queue_table, tag_column=0)
+        queue_layout.addWidget(self.queue_table, 1)
 
-        # Batch action toolbar (hidden by default)
-        self.batch_toolbar = QWidget()
+        line = QFrame()
+        line.setObjectName("line")
+        queue_layout.addWidget(line)
+
+        # Footer: actions for the selected rows, or for the whole queue
+        footer = QHBoxLayout()
+        footer.setContentsMargins(12, 10, 12, 10)
+        footer.setSpacing(8)
+
+        self.batch_toolbar = self._button_row(
+            ("Edit", "edit", self._on_batch_edit),
+            ("Toggle tag", "tag", self._on_batch_toggle_tag),
+            ("Remove", "trash", self._on_remove_selected),
+        )
         self.batch_toolbar.setVisible(False)
-        batch_layout = QHBoxLayout(self.batch_toolbar)
-        batch_layout.setContentsMargins(0, 5, 0, 5)
+        footer.addWidget(self.batch_toolbar)
 
-        self.selection_badge = QLabel("0 selected")
-        self.selection_badge.setStyleSheet("""
-            QLabel {
-                background-color: #3b82f6;
-                color: white;
-                padding: 4px 10px;
-                border-radius: 12px;
-                font-size: 11px;
-                font-weight: bold;
-            }
-        """)
-        batch_layout.addWidget(self.selection_badge)
+        self.queue_toolbar = self._button_row(
+            ("Add comment", "plus", self._on_add_comment),
+            ("Clear queue", "trash", self._on_clear_all),
+        )
+        footer.addWidget(self.queue_toolbar)
 
-        batch_layout.addSpacing(10)
-
-        self.batch_edit_btn = QPushButton("✏ Edit Selected")
-        self.batch_edit_btn.setProperty("secondary", True)
-        self.batch_edit_btn.clicked.connect(self._on_batch_edit)
-        batch_layout.addWidget(self.batch_edit_btn)
-
-        self.batch_toggle_btn = QPushButton("🔄 Toggle Tag")
-        self.batch_toggle_btn.setProperty("secondary", True)
-        self.batch_toggle_btn.clicked.connect(self._on_batch_toggle_tag)
-        batch_layout.addWidget(self.batch_toggle_btn)
-
-        batch_layout.addStretch()
-        queue_layout.addWidget(self.batch_toolbar)
-
-        # Action buttons
-        btn_layout = QHBoxLayout()
-        self.remove_btn = QPushButton("🗑 Remove Selected")
-        self.remove_btn.setProperty("secondary", True)
-        self.remove_btn.clicked.connect(self._on_remove_selected)
-        self.add_comment_btn = QPushButton("💬 Add Comment")
-        self.add_comment_btn.setProperty("secondary", True)
-        self.add_comment_btn.clicked.connect(self._on_add_comment)
-        self.preview_btn = QPushButton("👁 Preview")
+        footer.addStretch()
+        self.queue_info = QLabel()
+        self.queue_info.setObjectName("muted")
+        footer.addWidget(self.queue_info)
+        footer.addSpacing(8)
+        self.preview_btn = QPushButton("Review changes")
         self.preview_btn.clicked.connect(self._on_preview)
-        self.clear_btn = QPushButton("🧹 Clear All")
-        self.clear_btn.setProperty("secondary", True)
-        self.clear_btn.clicked.connect(self._on_clear_all)
+        set_icon(self.preview_btn, "arrow")
+        footer.addWidget(self.preview_btn)
+        queue_layout.addLayout(footer)
 
-        btn_layout.addWidget(self.remove_btn)
-        btn_layout.addWidget(self.add_comment_btn)
-        btn_layout.addWidget(self.clear_btn)
-        btn_layout.addStretch()
-        btn_layout.addWidget(self.preview_btn)
-        queue_layout.addLayout(btn_layout)
+        layout.addWidget(queue_card, 1)
+        self._validate_form()
 
-        self.queue_tabs.addTab(self.queue_tab, "Queue (0)")
-
-        # --- Conflicts tab ---
-        self.conflicts_tab = QWidget()
-        conflicts_layout = QVBoxLayout(self.conflicts_tab)
-
-        self.conflicts_table = QTableWidget()
-        self.conflicts_table.setColumnCount(4)
-        self.conflicts_table.setHorizontalHeaderLabels(
-            ["Severity", "Domain", "Existing", "New"]
-        )
-        self.conflicts_table.horizontalHeader().setSectionResizeMode(
-            3, QHeaderView.ResizeMode.Stretch
-        )
-        self.conflicts_table.verticalHeader().setVisible(False)
-        self.conflicts_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
-        conflicts_layout.addWidget(self.conflicts_table)
-
-        self.override_btn = QPushButton("⚠ Override Conflicts")
-        self.override_btn.setProperty("secondary", True)
-        self.override_btn.setEnabled(False)
-        self.override_btn.clicked.connect(self._on_override_conflicts)
-        conflicts_layout.addWidget(self.override_btn)
-
-        self.queue_tabs.addTab(self.conflicts_tab, "Conflicts (0)")
-
-        group_layout.addWidget(self.queue_tabs)
-        layout.addWidget(self.queue_group)
-
-        # Connect validation
-        self.ip_input.textChanged.connect(self._validate_form)
-        self.domain_input.textChanged.connect(self._validate_form)
-        self.tag_checkbox.stateChanged.connect(self._validate_form)
-        self.tag_input.textChanged.connect(self._validate_form)
-
-    def _on_tag_toggled(self, checked: bool):
-        """Toggle tag input enabled state."""
-        self.tag_input.setEnabled(checked)
-        if not checked:
-            self.tag_input.clear()
+    @staticmethod
+    def _button_row(*buttons) -> QWidget:
+        """Row of secondary buttons from (text, icon, slot)."""
+        row = QWidget()
+        layout = QHBoxLayout(row)
+        layout.setContentsMargins(0, 0, 0, 0)
+        for text, icon, slot in buttons:
+            button = QPushButton(text)
+            button.setProperty("secondary", True)
+            button.clicked.connect(slot)
+            set_icon(button, icon)
+            layout.addWidget(button)
+        return row
 
     def _validate_form(self):
         """Validate input fields in real-time."""
         ip = self.ip_input.text().strip()
         domain = self.domain_input.text().strip()
-        tag_on = self.tag_checkbox.isChecked()
-        tag = self.tag_input.text().strip() if tag_on else ""
-
-        valid_ip = validate_ip(ip) if ip else False
-
+        valid_ip = validate_ip(ip)
         valid_domain = validate_domain(domain)
 
-        valid_tag = bool(tag) if tag_on else True
+        self.add_btn.setEnabled(valid_ip and valid_domain)
 
-        is_valid = valid_ip and valid_domain and valid_tag
+        ip_type = {"ipv4": "  ·  IPv4", "ipv6": "  ·  IPv6"}.get(get_ip_type(ip), "")
+        self.ip_label.setText(f"IP address{ip_type}")
 
-        self.add_btn.setEnabled(is_valid)
-
-        # Update IP type badge
-        ip_type = get_ip_type(ip)
-        if ip_type == "ipv4":
-            self.ip_badge.setText("IPv4")
-            self.ip_badge.setStyleSheet("""
-                QLabel {
-                    background-color: #3b82f6;
-                    color: white;
-                    padding: 2px 8px;
-                    border-radius: 4px;
-                    font-size: 11px;
-                    font-weight: bold;
-                }
-            """)
-        elif ip_type == "ipv6":
-            self.ip_badge.setText("IPv6")
-            self.ip_badge.setStyleSheet("""
-                QLabel {
-                    background-color: #10b981;
-                    color: white;
-                    padding: 2px 8px;
-                    border-radius: 4px;
-                    font-size: 11px;
-                    font-weight: bold;
-                }
-            """)
-        else:
-            self.ip_badge.setText("?")
-            self.ip_badge.setStyleSheet("""
-                QLabel {
-                    background-color: #6b7280;
-                    color: white;
-                    padding: 2px 8px;
-                    border-radius: 4px;
-                    font-size: 11px;
-                    font-weight: bold;
-                }
-            """)
-
-        # Update placeholder based on IP type
-        if ip_type == "ipv6" or (not ip_type and ip.startswith(":")):
-            self.ip_input.setPlaceholderText("::1 or fe80::1")
-        else:
-            self.ip_input.setPlaceholderText("127.0.0.1")
-
-        # Show error
         if ip and not valid_ip:
-            self.error_label.setText("Invalid IP address")
-            self.error_label.setVisible(True)
+            error = "Invalid IP address"
         elif domain and not valid_domain:
-            self.error_label.setText("Invalid domain (RFC 1123)")
-            self.error_label.setVisible(True)
-        elif tag_on and not tag:
-            self.error_label.setText("Tag name is required")
-            self.error_label.setVisible(True)
+            error = "Invalid domain (RFC 1123)"
         else:
-            self.error_label.setVisible(False)
+            error = ""
+        self.error_label.setText(error)
+        self.error_label.setVisible(bool(error))
+
+    def _on_return_pressed(self):
+        """Enter adds the entry when the form is valid."""
+        if self.add_btn.isEnabled():
+            self._on_add_to_queue()
 
     def _on_add_to_queue(self):
         """Add entry to queue."""
         entry = {
             "ip": self.ip_input.text().strip(),
             "domain": self.domain_input.text().strip(),
-            "command": self.tag_checkbox.isChecked(),
-            "tag": self.tag_input.text().strip() if self.tag_checkbox.isChecked() else None,
+            "command": bool(self.tag_input.text().strip()),
+            "tag": self.tag_input.text().strip() or None,
         }
         self.queue.append(entry)
         self._refresh_table()
@@ -310,137 +197,76 @@ class InjectPanel(QWidget):
         """Clear input fields."""
         self.ip_input.setText("127.0.0.1")
         self.domain_input.clear()
-        self.tag_checkbox.setChecked(False)
         self.tag_input.clear()
-        self.error_label.setVisible(False)
-        self.add_btn.setEnabled(False)
-
-    def _show_empty_state(self):
-        """Show empty state message."""
-        self.empty_state.setText("📋 Queue is empty\n\nAdd new entries or import from CSV")
-        self.empty_state.setVisible(True)
-        self.queue_table.setVisible(False)
-
-    def _hide_empty_state(self):
-        """Hide empty state, show table."""
-        self.empty_state.setVisible(False)
-        self.queue_table.setVisible(True)
 
     def _refresh_table(self):
         """Refresh queue table display."""
-        self.queue_table.setRowCount(len(self.queue))
-
-        for i, entry in enumerate(self.queue):
-            self.queue_table.setItem(i, 0, QTableWidgetItem(str(i + 1)))
-
-            if entry.get("comment"):
-                # Standalone comment row: no IP, lighter text
-                tag_item = QTableWidgetItem("—")
-                tag_item.setForeground(QColor(theme_color("muted")))
-                self.queue_table.setItem(i, 1, tag_item)
-                self.queue_table.setItem(i, 2, QTableWidgetItem(""))
-                comment_item = QTableWidgetItem(f"# {entry['comment']}")
-                comment_item.setForeground(QColor(theme_color("muted")))
-                self.queue_table.setItem(i, 3, comment_item)
-                continue
-
-            tag_item = QTableWidgetItem(entry.get("tag") or "—")
-            tag_item.setForeground(QColor(theme_color("success" if entry.get("tag") else "muted")))
-            self.queue_table.setItem(i, 1, tag_item)
-            self.queue_table.setItem(i, 2, QTableWidgetItem(entry["ip"]))
-            self.queue_table.setItem(i, 3, QTableWidgetItem(entry["domain"]))
-
-        # Update group title
-        self.queue_tabs.setTabText(0, f"Queue ({len(self.queue)})")
-
-        # Toggle empty state
-        if self.queue:
-            self._hide_empty_state()
-        else:
-            self._show_empty_state()
-
-        # Refresh conflict detection
         self._update_conflicts()
+        unresolved = self.unresolved_rows()
+        row_conflicts = {c["row"]: c for c in reversed(self.conflicts) if c["severity"] == "error"}
+
+        self.queue_table.setRowCount(len(self.queue))
+        for i, entry in enumerate(self.queue):
+            if entry.get("comment"):
+                cells = [QTableWidgetItem(""), mono_item(""), mono_item(f"# {entry['comment']}"),
+                         QTableWidgetItem("Comment")]
+                for cell in cells:
+                    cell.setForeground(QColor(theme_color("muted")))
+            else:
+                conflict = row_conflicts.get(i)
+                if conflict is None:
+                    status, color, icon = "Ready", "success", "check"
+                elif i in unresolved:
+                    status, color, icon = self._conflict_status(conflict), "warning", "alert"
+                else:
+                    status, color, icon = "Will replace the old entry", "success", "check"
+                status_item = QTableWidgetItem(QIcon(pixmap(icon, theme_color(color))), status)
+                status_item.setForeground(QColor(theme_color(color)))
+                if conflict:
+                    status_item.setToolTip(conflict["message"])
+                cells = [QTableWidgetItem(entry.get("tag") or ""), mono_item(entry["ip"]),
+                         mono_item(entry["domain"]), status_item]
+
+            for column, cell in enumerate(cells):
+                if i in unresolved:
+                    cell.setBackground(QColor(theme_color("warning_bg")))
+                self.queue_table.setItem(i, column, cell)
+
+        # Counts
+        count = len(self.queue)
+        info = f"{count} {'entry' if count == 1 else 'entries'}"
+        if unresolved:
+            info += f", {len(unresolved)} to decide in Preview"
+        self.queue_info.setText(info if count else "")
+        self.empty_state.setVisible(not count)
+        self.queue_table.setVisible(bool(count))
+
+    @staticmethod
+    def _conflict_status(conflict: dict) -> str:
+        if conflict["type"] == "domain_ip":
+            return f"Already on {conflict['existing_ip']}"
+        return f"Overlaps {conflict['existing_domain']}"
 
     def _update_conflicts(self):
         """Detect conflicts between queue entries and existing hosts entries."""
         self.conflicts = find_queue_conflicts(self.queue, parse_hosts_entries(read_hosts()))
 
-        # Conflicts table
-        self.conflicts_table.setRowCount(len(self.conflicts))
-        for r, conflict in enumerate(self.conflicts):
-            severity = "⚠ Error" if conflict["severity"] == "error" else "ℹ Info"
-            values = [
-                severity,
-                conflict["new_domain"],
-                f"{conflict['existing_ip']} {conflict['existing_domain']}",
-                f"{conflict['new_ip']} {conflict['new_domain']}",
-            ]
-            for c, text in enumerate(values):
-                item = QTableWidgetItem(text)
-                if conflict["severity"] == "error":
-                    item.setForeground(QColor(theme_color("warning")))
-                self.conflicts_table.setItem(r, c, item)
-
-        # Amber indicator on conflicting queue rows
-        for conflict in self.conflicts:
-            if conflict["severity"] != "error":
-                continue
-            row = conflict["row"]
-            for c in range(self.queue_table.columnCount()):
-                item = self.queue_table.item(row, c)
-                if item is not None:
-                    item.setBackground(QColor(251, 191, 36, 60))
-                    item.setForeground(QColor(theme_color("warning")))
-
-        # Override state
-        unresolved = [
-            c for c in self.conflicts
+    def unresolved_rows(self) -> set[int]:
+        """Queue rows with a conflict the user has not decided on."""
+        return {
+            c["row"] for c in self.conflicts
             if c["severity"] == "error" and not self.queue[c["row"]].get("override")
-        ]
-        error_count = sum(1 for c in self.conflicts if c["severity"] == "error")
-
-        self.queue_tabs.setTabText(1, f"Conflicts ({error_count})")
-        self.override_btn.setEnabled(len(unresolved) > 0)
-        if unresolved:
-            self.override_btn.setText(f"⚠ Override {len(unresolved)} Conflict(s)")
-        else:
-            self.override_btn.setText("⚠ Override Conflicts")
-
-    def _on_override_conflicts(self):
-        """Override detected conflicts for the affected queue entries."""
-        unresolved = [
-            c for c in self.conflicts
-            if c["severity"] == "error" and not self.queue[c["row"]].get("override")
-        ]
-        if not unresolved:
-            return
-
-        reply = QMessageBox.question(
-            self, "Override Conflicts",
-            f"Override {len(unresolved)} conflict(s)?\n\n"
-            "Conflicting existing entries will be replaced by the new values.",
-            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No
-        )
-        if reply != QMessageBox.StandardButton.Yes:
-            return
-
-        rows = {c["row"] for c in unresolved}
-        for row in rows:
-            self.queue[row]["override"] = True
-
-        self._refresh_table()
-        self.main_window.show_toast(f"Overrode conflicts on {len(rows)} entries")
+        }
 
     def _on_selection_changed(self):
         """Handle selection changes - show/hide batch toolbar."""
-        selected_rows = set(item.row() for item in self.queue_table.selectedItems())
-        count = len(selected_rows)
-        if count > 0:
-            self.selection_badge.setText(f"{count} selected")
-            self.batch_toolbar.setVisible(True)
+        count = len(set(item.row() for item in self.queue_table.selectedItems()))
+        self.batch_toolbar.setVisible(count > 0)
+        self.queue_toolbar.setVisible(count == 0)
+        if count:
+            self.queue_info.setText(f"{count} selected")
         else:
-            self.batch_toolbar.setVisible(False)
+            self._refresh_table()
 
     def _on_batch_edit(self):
         """Open batch edit dialog for selected entries."""
@@ -498,7 +324,6 @@ class InjectPanel(QWidget):
                 del self.queue[row]
         # Selection is by row number and would now point at other entries
         self.queue_table.clearSelection()
-        self.batch_toolbar.setVisible(False)
         self._refresh_table()
 
     def _on_clear_all(self):

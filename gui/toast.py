@@ -1,7 +1,8 @@
 """Toast notification widget for modern UI feedback."""
 from PyQt6.QtWidgets import QWidget, QLabel, QHBoxLayout, QGraphicsOpacityEffect
 from PyQt6.QtCore import QTimer, Qt, QPropertyAnimation, QEasingCurve
-from PyQt6.QtGui import QPainter, QColor, QBrush, QPainterPath
+
+from gui.icons import pixmap
 
 
 class ToastWidget(QWidget):
@@ -10,10 +11,10 @@ class ToastWidget(QWidget):
     Auto-dismisses after duration with fade animation.
     """
 
-    ICON_SUCCESS = "✓"
-    ICON_ERROR = "✕"
-    ICON_WARNING = "⚠"
-    ICON_INFO = "ℹ"
+    ICON_SUCCESS = "check"
+    ICON_ERROR = "cross"
+    ICON_WARNING = "alert"
+    ICON_INFO = "info"
 
     def __init__(self, message: str, toast_type: str = "info", duration: int = 4000, parent=None):
         super().__init__(parent)
@@ -45,7 +46,7 @@ class ToastWidget(QWidget):
 
         # Set stylesheet
         self.setStyleSheet(f"""
-            QWidget {{
+            ToastWidget {{
                 background-color: {bg_color};
                 border: 1px solid {border_color};
                 border-radius: 10px;
@@ -58,13 +59,11 @@ class ToastWidget(QWidget):
         layout.setSpacing(12)
 
         # Icon
-        self.icon_label = QLabel(icon)
+        self.icon_label = QLabel()
+        self.icon_label.setPixmap(pixmap(icon, "#ffffff"))
         self.icon_label.setStyleSheet(f"""
-            color: white;
-            font-size: 18px;
-            font-weight: bold;
             background-color: rgba(255,255,255,0.15);
-            border-radius: 20px;
+            border-radius: 16px;
             min-width: 32px;
             max-width: 32px;
             min-height: 32px;
@@ -136,7 +135,7 @@ class ToastManager:
         # Position at bottom-right of parent
         parent_rect = self.parent.rect()  # toast coordinates are relative to the parent
         x = parent_rect.right() - toast.width() - 20
-        y = parent_rect.bottom() - toast.height() - 20
+        y = parent_rect.bottom() - toast.height() - 92  # above the buttons at the bottom of a page
 
         # Stack above existing toasts
         for existing_toast in self.toasts:

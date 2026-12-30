@@ -2,7 +2,7 @@
 from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QGroupBox,
     QTableWidget, QTableWidgetItem, QPushButton,
-    QHeaderView, QMessageBox, QDialog, QTextEdit, QLabel
+    QHeaderView, QMessageBox, QDialog, QTextEdit, QLabel, QSizePolicy
 )
 from PyQt6.QtCore import Qt
 
@@ -11,6 +11,8 @@ from core.backup_manager import (
     read_backup, restore_backup
 )
 from core.audit_logger import append_entry
+from gui.icons import set_icon
+from gui.tables import mono_item, style_table
 from utils.paths import BACKUP_DIR
 
 
@@ -28,11 +30,14 @@ class BackupPanel(QWidget):
 
         # Header
         header_layout = QHBoxLayout()
-        self.folder_label = QLabel(f"📁 Folder: {BACKUP_DIR}")
+        self.folder_label = QLabel(f"Folder: {BACKUP_DIR}")
         self.folder_label.setObjectName("muted")
-        header_layout.addWidget(self.folder_label)
-        header_layout.addStretch()
-        self.manual_backup_btn = QPushButton("💾 Backup Manual")
+        self.folder_label.setToolTip(str(BACKUP_DIR))
+        # A long path may be cut off, the button may not
+        self.folder_label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        header_layout.addWidget(self.folder_label, 1)
+        self.manual_backup_btn = QPushButton("Back up now")
+        set_icon(self.manual_backup_btn, "archive")
         self.manual_backup_btn.clicked.connect(self._on_manual_backup)
         header_layout.addWidget(self.manual_backup_btn)
         layout.addLayout(header_layout)
@@ -44,26 +49,27 @@ class BackupPanel(QWidget):
         self.table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
         for column in (1, 2):
             self.table.horizontalHeader().setSectionResizeMode(column, QHeaderView.ResizeMode.ResizeToContents)
-        self.table.verticalHeader().setVisible(False)
-        self.table.verticalHeader().setDefaultSectionSize(52)  # room for the row buttons
         self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
         self.table.setSelectionMode(QTableWidget.SelectionMode.ExtendedSelection)
-        self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        style_table(self.table, row_height=52)  # room for the row buttons
         layout.addWidget(self.table)
 
         # Action buttons
         btn_layout = QHBoxLayout()
-        self.refresh_btn = QPushButton("🔄 Refresh")
+        self.refresh_btn = QPushButton("Refresh")
+        set_icon(self.refresh_btn, "refresh")
         self.refresh_btn.setProperty("secondary", True)
         self.refresh_btn.clicked.connect(self.refresh_table)
         btn_layout.addWidget(self.refresh_btn)
 
-        self.select_all_btn = QPushButton("☑ Select All")
+        self.select_all_btn = QPushButton("Select all")
+        set_icon(self.select_all_btn, "check")
         self.select_all_btn.setProperty("secondary", True)
         self.select_all_btn.clicked.connect(self._on_select_all)
         btn_layout.addWidget(self.select_all_btn)
 
-        self.delete_selected_btn = QPushButton("🗑 Delete Selected")
+        self.delete_selected_btn = QPushButton("Delete selected")
+        set_icon(self.delete_selected_btn, "trash")
         self.delete_selected_btn.setProperty("secondary", True)
         self.delete_selected_btn.clicked.connect(self._on_delete_selected)
         btn_layout.addWidget(self.delete_selected_btn)
@@ -78,7 +84,7 @@ class BackupPanel(QWidget):
         self.table.setRowCount(len(backups))
 
         for i, backup in enumerate(backups):
-            self.table.setItem(i, 0, QTableWidgetItem(backup["filename"]))
+            self.table.setItem(i, 0, mono_item(backup["filename"]))
             self.table.setItem(i, 1, QTableWidgetItem(backup["timestamp"]))
             size_kb = backup["size"] / 1024
             self.table.setItem(i, 2, QTableWidgetItem(f"{size_kb:.1f} KB"))
@@ -89,15 +95,15 @@ class BackupPanel(QWidget):
             btn_layout.setContentsMargins(0, 0, 0, 0)
             btn_layout.setSpacing(6)
 
-            restore_btn = QPushButton("♻ Restore")
+            restore_btn = QPushButton("Restore")
             restore_btn.setProperty("secondary", True)
             restore_btn.setProperty("compact", True)
             restore_btn.clicked.connect(lambda _, p=backup["path"]: self._on_restore(p))
-            view_btn = QPushButton("👁 View")
+            view_btn = QPushButton("View")
             view_btn.setProperty("secondary", True)
             view_btn.setProperty("compact", True)
             view_btn.clicked.connect(lambda _, p=backup["path"]: self._on_view(p))
-            delete_btn = QPushButton("🗑")
+            delete_btn = QPushButton()
             delete_btn.setProperty("secondary", True)
             delete_btn.setProperty("compact", True)
             delete_btn.setToolTip("Delete this backup")
@@ -107,7 +113,8 @@ class BackupPanel(QWidget):
             btn_layout.addWidget(restore_btn)
             btn_layout.addWidget(view_btn)
             btn_layout.addWidget(delete_btn)
-            for button in (restore_btn, view_btn, delete_btn):
+            for button, icon in ((restore_btn, "restore"), (view_btn, "eye"), (delete_btn, "trash")):
+                set_icon(button, icon)
                 button.ensurePolished()
             btn_layout.addStretch()
 

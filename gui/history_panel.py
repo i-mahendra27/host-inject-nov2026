@@ -1,14 +1,16 @@
 """History panel - audit log viewer with filtering."""
 from PyQt6.QtWidgets import (
-    QWidget, QVBoxLayout, QHBoxLayout, QGroupBox,
+    QWidget, QVBoxLayout, QHBoxLayout, QFrame,
     QTableWidget, QTableWidgetItem, QPushButton,
     QHeaderView, QFileDialog, QMessageBox, QComboBox, QLabel
 )
 from PyQt6.QtCore import Qt, QDate
-from PyQt6.QtGui import QColor
+from PyQt6.QtGui import QColor, QIcon
 
 from core.audit_logger import load_log, save_log
+from gui.icons import pixmap, set_icon
 from gui.styles import theme_color
+from gui.tables import style_table
 
 
 class HistoryPanel(QWidget):
@@ -42,14 +44,16 @@ class HistoryPanel(QWidget):
         filter_layout.addStretch()
 
         # Refresh button
-        refresh_btn = QPushButton("🔄 Refresh")
+        refresh_btn = QPushButton("Refresh")
         refresh_btn.setProperty("secondary", True)
+        set_icon(refresh_btn, "refresh")
         refresh_btn.clicked.connect(self.refresh_table)
         filter_layout.addWidget(refresh_btn)
 
-        # Audit log group
-        log_group = QGroupBox("Audit Log")
-        log_layout = QVBoxLayout()
+        log_card = QFrame()
+        log_card.setObjectName("card")
+        log_layout = QVBoxLayout(log_card)
+        log_layout.setContentsMargins(16, 14, 16, 14)
 
         # Add filters
         log_layout.addLayout(filter_layout)
@@ -57,23 +61,27 @@ class HistoryPanel(QWidget):
         self.table = QTableWidget()
         self.table.setColumnCount(6)
         self.table.setHorizontalHeaderLabels(["#", "Time", "Action", "Tag", "Status", "Lines"])
-        self.table.verticalHeader().setVisible(False)
         self.table.setColumnWidth(0, 48)
         self.table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
         self.table.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
         self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
-        self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self.table.setColumnWidth(3, 150)
+        self.table.setColumnWidth(4, 120)
+        style_table(self.table, tag_column=3)
         log_layout.addWidget(self.table)
 
         # Buttons
         btn_layout = QHBoxLayout()
-        self.export_csv_btn = QPushButton("📤 Export CSV")
+        self.export_csv_btn = QPushButton("Export CSV")
+        set_icon(self.export_csv_btn, "upload")
         self.export_csv_btn.setProperty("secondary", True)
         self.export_csv_btn.clicked.connect(self._on_export_csv)
-        self.export_json_btn = QPushButton("📋 Export JSON")
+        self.export_json_btn = QPushButton("Export JSON")
+        set_icon(self.export_json_btn, "upload")
         self.export_json_btn.setProperty("secondary", True)
         self.export_json_btn.clicked.connect(self._on_export_json)
-        self.clear_btn = QPushButton("🗑 Clear All")
+        self.clear_btn = QPushButton("Clear all")
+        set_icon(self.clear_btn, "trash")
         self.clear_btn.setProperty("secondary", True)
         self.clear_btn.clicked.connect(self._on_clear_all)
         btn_layout.addWidget(self.export_csv_btn)
@@ -82,8 +90,7 @@ class HistoryPanel(QWidget):
         btn_layout.addWidget(self.clear_btn)
         log_layout.addLayout(btn_layout)
 
-        log_group.setLayout(log_layout)
-        layout.addWidget(log_group)
+        layout.addWidget(log_card)
 
     def _on_filter_changed(self):
         """Apply filters and refresh table."""
@@ -98,28 +105,29 @@ class HistoryPanel(QWidget):
 
         for i, entry in enumerate(filtered):
             self.table.setItem(i, 0, QTableWidgetItem(str(i + 1)))
-            self.table.setItem(i, 1, QTableWidgetItem(entry.get("timestamp", "")))
+            self.table.setItem(i, 1, QTableWidgetItem(entry.get("timestamp", "").replace("T", "  ")))
 
             # Action with icon
             action = entry.get("action", "")
             action_icon = {
-                "inject": "💉",
-                "undo": "↩",
-                "restore": "♻",
-                "backup": "💾"
-            }.get(action, "•")
-            action_item = QTableWidgetItem(f"{action_icon} {action}")
+                "inject": "plus",
+                "undo": "undo",
+                "restore": "restore",
+                "backup": "archive"
+            }.get(action, "info")
+            action_item = QTableWidgetItem(QIcon(pixmap(action_icon, theme_color("muted"))), action)
             self.table.setItem(i, 2, action_item)
 
-            self.table.setItem(i, 3, QTableWidgetItem(entry.get("tag") or "-"))
+            self.table.setItem(i, 3, QTableWidgetItem(entry.get("tag") or ""))
 
             # Status with color
             status = entry.get("status", "")
             status_item = QTableWidgetItem(status)
-            if status == "success":
-                status_item.setForeground(QColor(theme_color("success")))
-            elif status == "failed":
-                status_item.setForeground(QColor(theme_color("error")))
+            look = {"success": ("success", "check"), "failed": ("error", "cross")}.get(status)
+            if look:
+                color, icon = theme_color(look[0]), look[1]
+                status_item.setForeground(QColor(color))
+                status_item.setIcon(QIcon(pixmap(icon, color)))
             self.table.setItem(i, 4, status_item)
 
             # Count lines

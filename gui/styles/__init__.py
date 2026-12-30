@@ -20,13 +20,19 @@ THEME_LABELS = {
 THEME_COLORS = {
     "dark": {
         "muted": "#9aa1b2", "success": "#34d399", "warning": "#fbbf24",
-        "error": "#f87171", "ip": "#60a5fa",
+        "error": "#f87171", "disabled": "#5f6673",
+        "accent": "#b4b6ff", "accent_bg": "#282b52",
+        "added_bg": "#12291f", "removed_bg": "#321a1d", "warning_bg": "#2a2010",
     },
     "light": {
         "muted": "#5b6475", "success": "#047857", "warning": "#92400e",
-        "error": "#b91c1c", "ip": "#1d4ed8",
+        "error": "#b91c1c", "disabled": "#a3a9b4",
+        "accent": "#4043c4", "accent_bg": "#ecedff",
+        "added_bg": "#e7f7f0", "removed_bg": "#fdecec", "warning_bg": "#fff6e0",
     },
 }
+
+MONO_FAMILIES = ["Cascadia Mono", "Consolas", "JetBrains Mono", "DejaVu Sans Mono"]
 
 _active_theme = "light"
 
@@ -34,6 +40,11 @@ _active_theme = "light"
 def theme_color(role: str) -> str:
     """Hex colour of a role (see THEME_COLORS) in the theme now in use."""
     return THEME_COLORS[_active_theme][role]
+
+
+def logo_path() -> str:
+    """Logo that is readable on the active theme."""
+    return str(THEMES_DIR / f"logo-{_active_theme}.png")
 
 
 def get_available_themes() -> list[str]:
@@ -47,12 +58,12 @@ def get_theme_path(theme_name: str) -> Path:
 
 
 def load_theme_qss(theme_name: str) -> str:
-    """Read the QSS content of a theme (empty string when missing)."""
+    """Read the QSS of a theme, with @styles set to its folder (empty when missing)."""
     path = get_theme_path(theme_name)
     if not path.exists():
         return ""
     try:
-        return path.read_text(encoding="utf-8")
+        return path.read_text(encoding="utf-8").replace("@styles", THEMES_DIR.as_posix())
     except OSError:
         return ""
 

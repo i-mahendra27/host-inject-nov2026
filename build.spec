@@ -14,6 +14,8 @@ a = Analysis(
     binaries=[],
     datas=[
         ('gui/styles/*.qss', 'gui/styles'),
+        ('gui/styles/*.svg', 'gui/styles'),
+        ('gui/styles/*.png', 'gui/styles'),
     ],
     hiddenimports=[
         'win32api',

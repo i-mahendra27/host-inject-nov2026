@@ -943,13 +943,26 @@ def test_gui_behaviour():
     window.show()
     inject, preview, history = (window.tabs.widget(i) for i in range(3))
 
-    # Add button follows the tag field in any typing order
-    inject.tag_checkbox.setChecked(True)
+    # The tag is optional, Enter adds only a valid entry
+    from PyQt6.QtCore import Qt
+    from PyQt6.QtTest import QTest
+    inject.domain_input.setText("a..b")
+    QTest.keyClick(inject.domain_input, Qt.Key.Key_Return)
+    assert not inject.queue and inject.error_label.text(), "invalid domain"
     inject.domain_input.setText("x.local")
-    assert not inject.add_btn.isEnabled(), "tag is still empty"
+    QTest.keyClick(inject.domain_input, Qt.Key.Key_Return)
+    inject.domain_input.setText("y.local")
     inject.tag_input.setText("T")
-    assert inject.add_btn.isEnabled()
-    inject._clear_form()
+    inject.add_btn.click()
+    assert [(e["domain"], e["tag"], e["command"]) for e in inject.queue] == [
+        ("x.local", None, False), ("y.local", "T", True)], inject.queue
+    assert not inject.add_btn.isEnabled(), "form is cleared"
+
+    # The sidebar and the pages stay in step
+    window.nav_group.button(3).click()
+    assert window.tabs.currentIndex() == 3 and window.page_title.text() == "Backup"
+    window.switch_to_inject()
+    assert window.nav_group.checkedId() == 0
 
     # Removing rows must not leave other rows selected
     inject.queue = [{"ip": f"1.1.1.{i}", "domain": f"d{i}.local", "tag": "T", "command": True}
@@ -974,8 +987,9 @@ def test_gui_behaviour():
     window.show_loading("Processing")
     window.show_toast("Done")
     visible = [t for t in window.toast_manager.toasts if t.isVisible()]
-    assert [t.message_label.text() for t in visible] == ["Done"]
-    assert window.rect().contains(visible[0].geometry())
+    texts = [t.message_label.text() for t in visible]
+    assert texts[-1] == "Done" and "Processing" not in texts, texts
+    assert window.rect().contains(visible[-1].geometry())
 
     # Read opens a dialog that stays open
     titles = []
@@ -997,13 +1011,44 @@ def test_gui_behaviour():
     window.tabs.setCurrentIndex(2)
     assert history.table.rowCount() == len(load_log())
 
-    # Only a real conflict is marked red, not entries that share an IP
+    # Preview shows the exact change; a conflict is decided there
     hosts = paths.HOSTS_FILE.read_text(encoding="utf-8")
     paths.HOSTS_FILE.write_text("127.0.0.1\tlocalhost\n10.0.0.5\tapi.local\n", encoding="utf-8")
-    preview.set_queue_data([{"ip": "127.0.0.1", "domain": d} for d in ("shop.local", "api.local")])
-    marked = [preview.preview_text.toPlainText().splitlines()[i] for i in preview.highlighter.conflict_lines]
-    assert marked == ["+ 127.0.0.1\tapi.local"], marked
+    queue = inject.queue
+
+    def preview_queue():
+        window.tabs.setCurrentIndex(0)
+        inject.queue = [{"ip": "127.0.0.1", "domain": d} for d in ("shop.local", "api.local")]
+        inject._refresh_table()
+        window.tabs.setCurrentIndex(1)
+
+    def changes():
+        lines = preview.preview_text.toPlainText().splitlines()
+        return [line for line in lines if line[0] in "+-" and line[1:].strip()]
+
+    replaced = ["- 10.0.0.5\tapi.local", "+ 127.0.0.1\tshop.local", "+ 127.0.0.1\tapi.local"]
+    preview_queue()
+    assert inject.unresolved_rows() == {1}, "sharing an IP is not a conflict"
+    assert preview.banner.isVisible() and not preview.apply_btn.isEnabled()
+    assert changes() == replaced, changes()
+    preview.replace_btn.click()
+    assert not preview.banner.isVisible() and preview.apply_btn.isEnabled()
+    assert inject.queue[1]["override"] and changes() == replaced
+
+    preview_queue()
+    preview.keep_btn.click()
+    assert [e["domain"] for e in inject.queue] == ["shop.local"] and preview.apply_btn.isEnabled()
+    assert changes() == ["+ 127.0.0.1\tshop.local"], changes()
     paths.HOSTS_FILE.write_text(hosts, encoding="utf-8")
+    inject.queue = queue
+
+    # A change far into a large file shows only the lines around it, quickly
+    from gui.preview_panel import diff_lines
+    old = [f"0.0.0.0 d{i}.com" for i in range(100_000)]
+    assert diff_lines(old, old) == []
+    changed = diff_lines(old, old[:500] + ["x"] + old[501:] + ["y"])
+    assert [line for line in changed if line[0] in "+-"] == [
+        ("-", "0.0.0.0 d500.com"), ("+", "x"), ("+", "y")] and len(changed) == 14, changed
 
     # Backup: the manual button is on the page and row buttons are not cut off
     backup = window.tabs.widget(3)
@@ -1026,8 +1071,6 @@ def test_gui_behaviour():
     assert question.call_count == 2 and not write.called and window.isVisible()
 
     # Ctrl+Enter applies from the Preview tab, also with the text box focused
-    from PyQt6.QtCore import Qt
-    from PyQt6.QtTest import QTest
     window.activateWindow()
     preview.preview_text.setFocus()
     app.processEvents()

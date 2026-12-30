@@ -4,11 +4,11 @@ import json
 
 from PyQt6.QtWidgets import (
     QApplication, QMainWindow, QTabWidget, QWidget,
-    QVBoxLayout, QHBoxLayout, QToolBar,
-    QMessageBox, QFileDialog, QTextEdit, QLabel, QDialog
+    QVBoxLayout, QHBoxLayout, QFrame, QPushButton, QToolButton, QButtonGroup,
+    QMessageBox, QTextEdit, QLabel, QDialog
 )
-from PyQt6.QtCore import Qt, QSettings, QTimer
-from PyQt6.QtGui import QAction, QIcon, QKeySequence, QColor
+from PyQt6.QtCore import Qt, QSettings
+from PyQt6.QtGui import QAction, QKeySequence, QPixmap
 
 # Import panels
 from gui.inject_panel import InjectPanel
@@ -16,12 +16,25 @@ from gui.preview_panel import PreviewPanel
 from gui.history_panel import HistoryPanel
 from gui.backup_panel import BackupPanel
 from gui.import_panel import ImportExportPanel
-from gui.styles import SYSTEM_THEME, apply_theme, load_theme, resolve_theme, save_theme
+from gui.icons import refresh_icons, set_icon
+from gui.styles import (
+    SYSTEM_THEME, apply_theme, load_theme, logo_path, resolve_theme, save_theme
+)
 from gui.toast import ToastManager
 
 
+# (name, icon, line under the page title), in the order of the tabs
+PAGES = [
+    ("Inject", "plus", "Add entries, review them, then write to the hosts file"),
+    ("Preview", "eye", "This is exactly what will change in the hosts file"),
+    ("History", "clock", "Every change made with this app"),
+    ("Backup", "archive", "Restore the hosts file to an earlier version"),
+    ("Import/Export", "download", "Load entries from a link, a CSV file or a saved profile"),
+]
+
+
 class MainWindow(QMainWindow):
-    """Main application window with tabbed interface."""
+    """Main application window: sidebar navigation and one page per panel."""
 
     def __init__(self):
         super().__init__()
@@ -33,11 +46,9 @@ class MainWindow(QMainWindow):
         self.setWindowTitle("Host Inject v1.0")
         self.setMinimumSize(900, 600)
 
-        self._setup_ui()
-        self._setup_toolbar()
-        # Restore window state after the toolbar exists, so its state is applied
-        self.restoreState(self.settings.value("windowState", b""))
+        self._setup_actions()
         self._setup_shortcuts()
+        self._setup_ui()
         self._connect_signals()
 
         # Toast manager for modern notifications
@@ -46,75 +57,141 @@ class MainWindow(QMainWindow):
     def closeEvent(self, event):
         """Save window state on close."""
         self.settings.setValue("geometry", self.saveGeometry())
-        self.settings.setValue("windowState", self.saveState())
         event.accept()
 
     def _setup_ui(self):
-        """Setup central widget with tab navigation."""
+        """Setup sidebar, page header and pages."""
+        # Set the theme first: the panels read its colours while they are built
+        apply_theme(self, load_theme())
+
         central = QWidget()
         self.setCentralWidget(central)
-        layout = QVBoxLayout(central)
+        layout = QHBoxLayout(central)
         layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(0)
+        layout.addWidget(self._create_sidebar())
 
-        # Tab widget
+        content = QVBoxLayout()
+        content.setContentsMargins(28, 22, 28, 24)
+        content.setSpacing(18)
+        layout.addLayout(content, 1)
+
+        header = QHBoxLayout()
+        header.setSpacing(8)
+        titles = QVBoxLayout()
+        titles.setSpacing(2)
+        self.page_title = QLabel()
+        self.page_title.setObjectName("pageTitle")
+        self.page_subtitle = QLabel()
+        self.page_subtitle.setObjectName("muted")
+        titles.addWidget(self.page_title)
+        titles.addWidget(self.page_subtitle)
+        header.addLayout(titles)
+        header.addStretch()
+        for action, icon in ((self.action_read, "file"), (self.action_undo, "undo")):
+            button = QToolButton()
+            button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+            button.setDefaultAction(action)
+            set_icon(button, icon)
+            header.addWidget(button)
+        content.addLayout(header)
+
+        # Pages (the sidebar replaces the tab bar)
         self.tabs = QTabWidget()
-        self.tabs.addTab(InjectPanel(self), "Inject")
-        self.tabs.addTab(PreviewPanel(self), "Preview")
-        self.tabs.addTab(HistoryPanel(self), "History")
-        self.tabs.addTab(BackupPanel(self), "Backup")
-        self.tabs.addTab(ImportExportPanel(self), "Import/Export")
-        layout.addWidget(self.tabs)
+        self.tabs.tabBar().hide()
+        panels = (InjectPanel, PreviewPanel, HistoryPanel, BackupPanel, ImportExportPanel)
+        for panel_class, (name, _, _) in zip(panels, PAGES):
+            panel = panel_class(self)
+            panel.layout().setContentsMargins(0, 0, 0, 0)
+            self.tabs.addTab(panel, name)
+        content.addWidget(self.tabs, 1)
 
-        # Apply stylesheet (theme from settings.json)
-        apply_theme(self, load_theme())
+        self._refresh_backup_state()
+        self._show_page_header(0)
+        refresh_icons(self)
         # "System Default" follows the OS while the app is open
         QApplication.styleHints().colorSchemeChanged.connect(self._on_system_theme_changed)
 
-    def _setup_toolbar(self):
-        """Setup top toolbar with action buttons."""
-        toolbar = QToolBar("Main Toolbar")
-        # Required by QMainWindow.saveState()/restoreState() - toolbars without
-        # an objectName trigger "QMainWindow::saveState(): 'objectName' not set"
-        toolbar.setObjectName("MainToolbar")
-        toolbar.setMovable(False)
-        self.addToolBar(toolbar)
+    def _create_sidebar(self) -> QFrame:
+        """Logo, one button per page, then Settings and Exit."""
+        sidebar = QFrame()
+        sidebar.setObjectName("sidebar")
+        sidebar.setFixedWidth(204)
+        layout = QVBoxLayout(sidebar)
+        layout.setContentsMargins(12, 18, 12, 14)
+        layout.setSpacing(4)
 
-        # Read hosts file - with icon
-        self.action_read = QAction("📖 Read", self)
+        brand = QHBoxLayout()
+        brand.setContentsMargins(8, 0, 0, 16)
+        brand.setSpacing(10)
+        self.logo = QLabel()
+        name = QLabel("Host Inject")
+        name.setObjectName("brand")
+        brand.addWidget(self.logo)
+        brand.addWidget(name)
+        brand.addStretch()
+        layout.addLayout(brand)
+        self._refresh_logo()
+
+        self.nav_group = QButtonGroup(self)
+        for index, (name, icon, _) in enumerate(PAGES):
+            button = self._nav_button(name, icon)
+            button.setCheckable(True)
+            button.setChecked(index == 0)
+            self.nav_group.addButton(button, index)
+            layout.addWidget(button)
+        self.nav_group.idClicked.connect(lambda index: self.tabs.setCurrentIndex(index))
+
+        layout.addStretch()
+        for action, icon in ((self.action_settings, "settings"), (self.action_exit, "exit")):
+            button = self._nav_button(action.text(), icon)
+            button.setToolTip(action.toolTip())
+            button.clicked.connect(action.trigger)
+            layout.addWidget(button)
+        return sidebar
+
+    @staticmethod
+    def _nav_button(text: str, icon: str) -> QPushButton:
+        button = QPushButton(text)
+        button.setProperty("nav", True)
+        set_icon(button, icon)
+        return button
+
+    def _refresh_logo(self):
+        """Show the logo version that fits the active theme."""
+        logo = QPixmap(logo_path())
+        logo.setDevicePixelRatio(logo.width() / 30)
+        self.logo.setPixmap(logo)
+
+    def _show_page_header(self, index: int):
+        name, _, subtitle = PAGES[index]
+        self.page_title.setText(name)
+        self.page_subtitle.setText(subtitle)
+
+    def _setup_actions(self):
+        """Setup the actions behind the header and sidebar buttons."""
+        self.action_read = QAction("Read hosts", self)
         self.action_read.setToolTip("Read hosts file (no UAC) [Ctrl+R]")
         self.action_read.triggered.connect(self.on_read_hosts)
-        toolbar.addAction(self.action_read)
 
-        # Undo button - with icon
-        self.action_undo = QAction("↩ Undo", self)
+        self.action_undo = QAction("Undo last", self)
         self.action_undo.setToolTip("Undo last inject [Ctrl+Z]")
         self.action_undo.triggered.connect(self.on_undo)
-        self._refresh_backup_state()
-        toolbar.addAction(self.action_undo)
 
-        toolbar.addSeparator()
-
-        # Settings - with icon
-        self.action_settings = QAction("⚙ Settings", self)
+        self.action_settings = QAction("Settings", self)
         self.action_settings.setToolTip("Application settings")
         self.action_settings.triggered.connect(self.on_settings)
-        toolbar.addAction(self.action_settings)
 
-        toolbar.addSeparator()
-
-        # Import - with icon
-        self.action_import = QAction("📥 Import", self)
+        self.action_import = QAction("Import", self)
         self.action_import.setToolTip("Open Import panel [Ctrl+I]")
         self.action_import.triggered.connect(lambda: self.tabs.setCurrentIndex(4))
-        toolbar.addAction(self.action_import)
 
-        toolbar.addSeparator()
-
-        # Exit - with icon
-        self.action_exit = QAction("🚪 Exit", self)
+        self.action_exit = QAction("Exit", self)
         self.action_exit.setToolTip("Exit application [Ctrl+Q]")
         self.action_exit.triggered.connect(self.on_exit)
-        toolbar.addAction(self.action_exit)
+
+        # No button carries these two, so the window has to know their shortcuts
+        self.addActions([self.action_import, self.action_exit])
 
     def _setup_shortcuts(self):
         """Setup keyboard shortcuts."""
@@ -142,10 +219,12 @@ class MainWindow(QMainWindow):
         self.tabs.widget(3).refresh_table()  # Backup tab
 
     def _connect_signals(self):
-        """Refresh a panel when its tab is opened."""
+        """Update the page when it is opened."""
         self.tabs.currentChanged.connect(self._on_tab_opened)
 
     def _on_tab_opened(self, index: int):
+        self.nav_group.button(index).setChecked(True)
+        self._show_page_header(index)
         panel = self.tabs.widget(index)
         if index == 1:  # Preview
             panel.set_queue_data(self.tabs.widget(0).queue)
@@ -273,8 +352,10 @@ class MainWindow(QMainWindow):
         apply_theme(self, theme_name)
         inject, preview, history = (self.tabs.widget(i) for i in range(3))
         inject._refresh_table()
-        preview.highlighter.rehighlight()
+        preview.set_queue_data(inject.queue)
         history.refresh_table()
+        refresh_icons(self)
+        self._refresh_logo()
 
     def on_exit(self):
         """Exit application with confirmation if queue not empty."""

@@ -86,6 +86,7 @@ class SettingsDialog(QDialog):
         btn_layout.addWidget(self.save_btn)
 
         self.cancel_btn = QPushButton("Cancel")
+        self.cancel_btn.setProperty("secondary", True)
         self.cancel_btn.clicked.connect(self.reject)
         btn_layout.addWidget(self.cancel_btn)
 

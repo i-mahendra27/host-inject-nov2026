@@ -2,10 +2,9 @@
 from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QGroupBox,
     QPushButton, QLabel, QLineEdit, QFileDialog, QMessageBox, QInputDialog,
-    QTableWidget, QHeaderView, QTableWidgetItem
+    QTableWidget, QHeaderView, QTableWidgetItem, QScrollArea
 )
 from PyQt6.QtCore import QThread, pyqtSignal
-from PyQt6.QtGui import QColor
 
 from core.validator import is_valid_entry, validate_ip, validate_domain
 from core.url_importer import (
@@ -14,6 +13,8 @@ from core.url_importer import (
 from core.profile_manager import (
     delete_profile, export_profile, list_profiles, load_profile, save_profile
 )
+from gui.icons import set_icon
+from gui.tables import mono_item, style_table
 from utils.file_handler import (
     FileHandlerError, read_file_local_or_unc, validate_path
 )
@@ -56,10 +57,19 @@ class ImportExportPanel(QWidget):
         self._setup_ui()
 
     def _setup_ui(self):
-        layout = QVBoxLayout(self)
+        # Scrolls when the window is too low for all three sections
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QScrollArea.Shape.NoFrame)
+        QVBoxLayout(self).addWidget(scroll)
+        content = QWidget()
+        content.setObjectName("page")
+        scroll.setWidget(content)
+        layout = QVBoxLayout(content)
+        layout.setContentsMargins(0, 0, 0, 0)
 
         # Import from URL group
-        url_group = QGroupBox("🌐 Import from URL")
+        url_group = QGroupBox("Import from URL")
         url_layout = QVBoxLayout()
 
         url_input_layout = QHBoxLayout()
@@ -67,14 +77,17 @@ class ImportExportPanel(QWidget):
         self.url_input.setPlaceholderText(
             "https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts"
         )
-        self.fetch_url_btn = QPushButton("🌐 Fetch && Preview")
+        self.fetch_url_btn = QPushButton("Fetch && preview")
+        self.fetch_url_btn.setProperty("secondary", True)
+        set_icon(self.fetch_url_btn, "download")
         self.fetch_url_btn.clicked.connect(self._on_fetch_url)
         url_input_layout.addWidget(self.url_input, 1)
         url_input_layout.addWidget(self.fetch_url_btn)
         url_layout.addLayout(url_input_layout)
 
         url_btn_layout = QHBoxLayout()
-        self.import_url_btn = QPushButton("✅ Import to Queue")
+        self.import_url_btn = QPushButton("Import to queue")
+        set_icon(self.import_url_btn, "plus")
         self.import_url_btn.setEnabled(False)
         self.import_url_btn.clicked.connect(self._on_import_url)
         url_btn_layout.addWidget(self.import_url_btn)
@@ -88,8 +101,7 @@ class ImportExportPanel(QWidget):
         self.url_preview_table.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
         self.url_preview_table.setMaximumHeight(150)
         self.url_preview_table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
-        self.url_preview_table.verticalHeader().setVisible(False)
-        self.url_preview_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        style_table(self.url_preview_table, tag_column=3, row_height=34)
         self.url_preview_table.setVisible(False)
         url_layout.addWidget(self.url_preview_table)
 
@@ -100,7 +112,7 @@ class ImportExportPanel(QWidget):
         layout.addWidget(url_group)
 
         # Import group
-        import_group = QGroupBox("📥 Import CSV")
+        import_group = QGroupBox("Import CSV")
         import_layout = QVBoxLayout()
 
         # Format info
@@ -112,13 +124,17 @@ class ImportExportPanel(QWidget):
         import_layout.addWidget(QLabel("Example: 127.0.0.1,example.local,Group name"))
 
         btn_layout = QHBoxLayout()
-        self.select_csv_btn = QPushButton("📂 Select CSV File")
+        self.select_csv_btn = QPushButton("Select CSV file")
+        self.select_csv_btn.setProperty("secondary", True)
+        set_icon(self.select_csv_btn, "folder")
         self.select_csv_btn.clicked.connect(self._on_select_csv)
-        self.import_btn = QPushButton("✅ Import to Queue")
+        self.import_btn = QPushButton("Import to queue")
+        set_icon(self.import_btn, "plus")
         self.import_btn.setEnabled(False)
         self.import_btn.clicked.connect(self._on_import)
         btn_layout.addWidget(self.select_csv_btn)
         btn_layout.addWidget(self.import_btn)
+        btn_layout.addStretch()
         import_layout.addLayout(btn_layout)
 
         # Manual path entry (local file, mapped drive or UNC network share)
@@ -128,7 +144,9 @@ class ImportExportPanel(QWidget):
             r"Or paste path (local, mapped drive, or UNC \\server\share\file.csv)"
         )
         self.path_input.returnPressed.connect(self._on_load_path)
-        self.load_path_btn = QPushButton("🔗 Load Path")
+        self.load_path_btn = QPushButton("Load path")
+        self.load_path_btn.setProperty("secondary", True)
+        set_icon(self.load_path_btn, "file")
         self.load_path_btn.clicked.connect(self._on_load_path)
         path_layout.addWidget(self.path_input, 1)
         path_layout.addWidget(self.load_path_btn)
@@ -141,8 +159,7 @@ class ImportExportPanel(QWidget):
         self.preview_table.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
         self.preview_table.setMaximumHeight(150)
         self.preview_table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
-        self.preview_table.verticalHeader().setVisible(False)
-        self.preview_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        style_table(self.preview_table, tag_column=3, row_height=34)
         self.preview_table.setVisible(False)
         import_layout.addWidget(self.preview_table)
 
@@ -153,7 +170,7 @@ class ImportExportPanel(QWidget):
         layout.addWidget(import_group)
 
         # Profiles group
-        profiles_group = QGroupBox("💾 Profiles")
+        profiles_group = QGroupBox("Profiles")
         profiles_layout = QVBoxLayout()
 
         self.profile_table = QTableWidget()
@@ -163,25 +180,32 @@ class ImportExportPanel(QWidget):
         self.profile_table.setMaximumHeight(120)
         self.profile_table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
         self.profile_table.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
-        self.profile_table.verticalHeader().setVisible(False)
-        self.profile_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        style_table(self.profile_table, row_height=34)
         profiles_layout.addWidget(self.profile_table)
 
         profile_btn_layout = QHBoxLayout()
-        self.save_profile_btn = QPushButton("💾 Save Current Queue as Profile")
+        self.save_profile_btn = QPushButton("Save queue")
+        self.save_profile_btn.setToolTip("Save the current queue as a profile")
+        self.save_profile_btn.setProperty("secondary", True)
+        set_icon(self.save_profile_btn, "archive")
         self.save_profile_btn.clicked.connect(self._on_save_profile)
-        self.load_profile_btn = QPushButton("📂 Load Profile")
+        self.load_profile_btn = QPushButton("Load profile")
+        self.load_profile_btn.setProperty("secondary", True)
+        set_icon(self.load_profile_btn, "folder")
         self.load_profile_btn.clicked.connect(self._on_load_profile)
-        self.export_profile_btn = QPushButton("📤 Export")
+        self.export_profile_btn = QPushButton("Export")
+        set_icon(self.export_profile_btn, "upload")
         self.export_profile_btn.setProperty("secondary", True)
         self.export_profile_btn.clicked.connect(self._on_export_profile)
-        self.delete_profile_btn = QPushButton("🗑 Delete")
+        self.delete_profile_btn = QPushButton("Delete")
+        set_icon(self.delete_profile_btn, "trash")
         self.delete_profile_btn.setProperty("secondary", True)
         self.delete_profile_btn.clicked.connect(self._on_delete_profile)
         profile_btn_layout.addWidget(self.save_profile_btn)
         profile_btn_layout.addWidget(self.load_profile_btn)
         profile_btn_layout.addWidget(self.export_profile_btn)
         profile_btn_layout.addWidget(self.delete_profile_btn)
+        profile_btn_layout.addStretch()
         profiles_layout.addLayout(profile_btn_layout)
 
         profiles_group.setLayout(profiles_layout)
@@ -324,7 +348,7 @@ class ImportExportPanel(QWidget):
             return
 
         self.fetch_url_btn.setEnabled(False)
-        self.url_status.setText("⏳ Fetching...")
+        self.url_status.setText("Fetching...")
 
         self._url_worker = UrlFetchWorker(url, self)
         self._url_worker.fetched.connect(self._on_url_fetched)
@@ -343,19 +367,19 @@ class ImportExportPanel(QWidget):
         self._update_url_preview_table()
 
         if not entries:
-            self.url_status.setText("❌ No valid entries found")
+            self.url_status.setText("No valid entries found")
             self.import_url_btn.setEnabled(False)
             self.main_window.show_toast("No valid entries found in URL", is_error=True)
             return
 
-        self.url_status.setText(f"✅ {len(entries)} entries fetched")
+        self.url_status.setText(f"{len(entries)} entries fetched")
         self.import_url_btn.setEnabled(True)
 
     def _on_url_failed(self, message: str):
         """Handle fetch failure."""
         self.url_entries = []
         self.url_preview_table.setVisible(False)
-        self.url_status.setText(f"❌ {message}")
+        self.url_status.setText(message)
         self.import_url_btn.setEnabled(False)
         self.main_window.show_toast(f"Fetch failed: {message}", is_error=True)
 
@@ -371,9 +395,9 @@ class ImportExportPanel(QWidget):
 
         for i, entry in enumerate(rows):
             self.url_preview_table.setItem(i, 0, QTableWidgetItem(str(i + 1)))
-            self.url_preview_table.setItem(i, 1, QTableWidgetItem(entry["ip"]))
-            self.url_preview_table.setItem(i, 2, QTableWidgetItem(entry["domain"]))
-            self.url_preview_table.setItem(i, 3, QTableWidgetItem(entry.get("tag") or "-"))
+            self.url_preview_table.setItem(i, 1, mono_item(entry["ip"]))
+            self.url_preview_table.setItem(i, 2, mono_item(entry["domain"]))
+            self.url_preview_table.setItem(i, 3, QTableWidgetItem(entry.get("tag") or ""))
 
     def _on_import_url(self):
         """Import fetched entries to queue."""
@@ -408,7 +432,7 @@ class ImportExportPanel(QWidget):
         try:
             path = validate_path(raw)
         except FileHandlerError as e:
-            self.import_status.setText(f"❌ {e}")
+            self.import_status.setText(str(e))
             self.main_window.show_warning(str(e))
             return
 
@@ -419,7 +443,7 @@ class ImportExportPanel(QWidget):
         try:
             path = validate_path(path)
         except FileHandlerError as e:
-            self.import_status.setText(f"❌ {e}")
+            self.import_status.setText(str(e))
             self.main_window.show_warning(str(e))
             return
 
@@ -471,15 +495,15 @@ class ImportExportPanel(QWidget):
             # Update status
             status = f"✅ {len(self.parsed_entries)} valid entries"
             if self.parse_errors:
-                status += f" | ⚠️ {len(self.parse_errors)} error(s) (will be skipped)"
+                status += f" | {len(self.parse_errors)} error(s) (will be skipped)"
             self.import_status.setText(status)
 
         except FileHandlerError as e:
             self.import_btn.setEnabled(False)
-            self.import_status.setText(f"❌ {e}")
+            self.import_status.setText(str(e))
             self.main_window.show_warning(str(e))
         except Exception as e:
-            self.import_status.setText(f"❌ Error reading file: {e}")
+            self.import_status.setText(f"Error reading file: {e}")
 
     def _update_preview_table(self):
         """Update preview table with parsed entries."""
@@ -492,14 +516,10 @@ class ImportExportPanel(QWidget):
 
         for i, entry in enumerate(self.parsed_entries):
             self.preview_table.setItem(i, 0, QTableWidgetItem(str(i + 1)))
-            self.preview_table.setItem(i, 1, QTableWidgetItem(entry["ip"]))
-            self.preview_table.setItem(i, 2, QTableWidgetItem(entry["domain"]))
+            self.preview_table.setItem(i, 1, mono_item(entry["ip"]))
+            self.preview_table.setItem(i, 2, mono_item(entry["domain"]))
 
-            tag = entry.get("tag") or "-"
-            tag_item = QTableWidgetItem(tag)
-            if entry.get("command"):
-                tag_item.setForeground(QColor("#6366f1"))
-            self.preview_table.setItem(i, 3, tag_item)
+            self.preview_table.setItem(i, 3, QTableWidgetItem(entry.get("tag") or ""))
 
     def _on_import(self):
         """Import parsed entries to queue."""
